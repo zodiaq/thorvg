@@ -1375,10 +1375,9 @@ void LottieBuilder::updateMasks(LottieLayer* layer, float frameNo)
         layer->scene = scene;
     }
 
-    Shape* pShape = nullptr;
-    MaskMethod pMethod;
-    uint8_t pOpacity;
-
+    Scene* combined = nullptr;
+    auto compMethod = MaskMethod::Alpha;
+    auto masked = false;
     for (auto mask : layer->masks) {
         if (mask->method == MaskMethod::None) continue;
 
@@ -1386,24 +1385,32 @@ void LottieBuilder::updateMasks(LottieLayer* layer, float frameNo)
         auto opacity = mask->opacity(frameNo);
         auto expand = mask->expand(frameNo);
 
-        //the first mask
-        if (!pShape) {
-            pShape = layer->pooling();
-            to<ShapeImpl>(pShape)->reset();
-            auto compMethod = (method == MaskMethod::Subtract || method == MaskMethod::InvAlpha) ? MaskMethod::InvAlpha : MaskMethod::Alpha;
-            //Cheaper. Replace the masking with a clipper
-            if (!layer->effect && layer->masks.count == 1 && compMethod == MaskMethod::Alpha) {
-                layer->scene->opacity(MULTIPLY(layer->scene->opacity(), opacity));
-                layer->scene->clip(pShape);
+        auto pShape = layer->pooling();
+        to<ShapeImpl>(pShape)->reset();
+        if (!combined) {
+            if (method == MaskMethod::Subtract || method == MaskMethod::InvAlpha) compMethod = MaskMethod::InvAlpha;
+            if (layer->masks.count == 1) {
+                if (!layer->effect && compMethod == MaskMethod::Alpha) {
+                    layer->scene->opacity(MULTIPLY(layer->scene->opacity(), opacity));
+                    layer->scene->clip(pShape);
+                } else layer->scene->mask(pShape, compMethod);
             } else {
-                layer->scene->mask(pShape, compMethod);
+                combined = Scene::gen();
+                combined->add(pShape);
             }
-        //Chain mask composition
-        } else if (pMethod != method || pOpacity != opacity || (method != MaskMethod::Subtract && method != MaskMethod::Difference)) {
-            auto shape = layer->pooling();
-            to<ShapeImpl>(shape)->reset();
-            pShape->mask(shape, method);
-            pShape = shape;
+        } else {
+            //Apply each operation to the accumulated coverage, in file order.
+            if (masked) {
+                auto scene = Scene::gen();
+                scene->add(combined);
+                combined = scene;
+            }
+            if (compMethod == MaskMethod::InvAlpha && method == MaskMethod::Subtract) method = MaskMethod::Add;
+            masked = method != MaskMethod::Add;
+            if (!masked) combined->add(pShape);
+            else if (method == MaskMethod::Subtract) combined->mask(pShape, MaskMethod::InvAlpha);
+            else if (method == MaskMethod::Intersect) combined->mask(pShape, MaskMethod::Alpha);
+            else combined->mask(pShape, method);
         }
 
         pShape->fill(255, 255, 255, opacity);
@@ -1418,9 +1425,8 @@ void LottieBuilder::updateMasks(LottieLayer* layer, float frameNo)
             auto offset = LottieOffsetModifier(expand);
             mask->pathset(frameNo, to<ShapeImpl>(pShape)->rs.path, nullptr, tween, exps, &offset);
         }
-        pOpacity = opacity;
-        pMethod = method;
     }
+    if (combined) layer->scene->mask(combined, compMethod);
 }
 
 

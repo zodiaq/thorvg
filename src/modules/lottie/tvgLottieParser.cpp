@@ -1331,15 +1331,25 @@ void LottieParser::getLayerSize(float& val)
 LottieMask* LottieParser::parseMask()
 {
     auto mask = new LottieMask;
+    context.parent = context.layer;
+    auto legacy = false;
+    context.closed = false;
     enterObject();
     while (auto key = nextObjectKey()) {
         if (KEY_AS("inv")) mask->inverse = getBool();
         else if (KEY_AS("mode")) mask->method = getMaskMethod(mask->inverse);
+        else if (KEY_AS("cl")) {
+            context.closed = getBool();
+            legacy = true;
+        }
         else if (KEY_AS("pt")) getPathSet(nullptr, mask->pathset);
         else if (KEY_AS("o")) parseProperty(mask->opacity);
         else if (KEY_AS("x")) parseProperty(mask->expand);
         else skip();
     }
+    //The SVG renderer ignores open masks and paints legacy "f" paths in white.
+    if (legacy && !context.closed) mask->method = MaskMethod::None;
+    else if (legacy && mask->method == MaskMethod::Difference && !mask->inverse) mask->method = MaskMethod::Add;
     return mask;
 }
 
