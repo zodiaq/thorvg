@@ -817,7 +817,11 @@ static jerry_value_t _tangentOnPath(const jerry_call_info_t* info, const jerry_v
     auto& out = RenderPath::scratch();
     (*pathset)(data->frameNo, out, nullptr, nullptr);
 
-    auto a = out.point(std::max(0.0f, progress - 0.001f));
+    if (out.empty()) return jerry_undefined();
+
+    // Sample forward on closed paths so the incoming edge does not set the orientation at the seam.
+    auto closed = out.cmds.last() == PathCommand::Close;
+    auto a = out.point(closed ? progress : std::max(0.0f, progress - 0.001f));
     auto b = out.point(std::min(1.0f, progress + 0.001f));
     Point t = {b.x - a.x, b.y - a.y};
     auto len = tvg::length(t);

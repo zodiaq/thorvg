@@ -530,6 +530,20 @@ TEST_CASE("Lottie trace transform before the source is drawn", "[tvgLottie]")
     REQUIRE(Initializer::term() == Result::Success);
 }
 
+TEST_CASE("Lottie trace tangent at a closed path endpoint", "[tvgLottie]")
+{
+    REQUIRE(Initializer::init() == Result::Success);
+    const char* json = R"json({
+        "w":32,"h":32,"ip":0,"op":2,"fr":1,
+        "layers":[
+            {"ty":1,"ind":1,"ip":0,"op":2,"sw":4,"sh":4,"sc":"#ff0000","ks":{"o":{"k":100},
+             "p":{"k":[0,0],"x":"var path=thisComp.layer('bar')('ADBE Root Vectors Group')(1)('ADBE Vector Shape');var t=path.tangentOnPath(time);var $bm_rt=[16+10*t[0],16+10*t[1]];"}}},
+            {"ty":4,"ind":2,"nm":"bar","ip":0,"op":2,"ks":{"o":{"k":100}},"shapes":[
+                {"ty":"sh","ks":{"k":{"v":[[4,4],[20,4],[20,20]],"i":[[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0]],"c":true}}}]}]})json";
+    REQUIRE(renderTrace(json, 1.0f)[18 * 32 + 18] == 0xffff0000);
+    REQUIRE(Initializer::term() == Result::Success);
+}
+
 #endif
 
 TEST_CASE("Lottie Expressions Thread Reuse", "[tvgLottie]")
