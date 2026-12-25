@@ -83,6 +83,19 @@ TEST_CASE("Lottie masks intersect the accumulated coverage", "[tvgLottie]")
     REQUIRE(Initializer::term() == Result::Success);
 }
 
+TEST_CASE("Lottie fractional layer boundaries preserve the last visible frame", "[tvgLottie]")
+{
+    REQUIRE(Initializer::init() == Result::Success);
+    auto pixels = renderLottie(R"({
+        "w":32,"h":32,"ip":0,"op":3,"fr":30,
+        "layers":[
+            {"ty":1,"ip":1.00000001,"op":3,"ks":{"o":{"k":100}},"sw":32,"sh":32,"sc":"#ff0000"},
+            {"ty":1,"ip":0,"op":1.00000001,"ks":{"o":{"k":100}},"sw":32,"sh":32,"sc":"#00ff00"}
+        ]})", 1.0f);
+    REQUIRE(pixels[16 * 32 + 16] == 0xff00ff00);
+    REQUIRE(Initializer::term() == Result::Success);
+}
+
 #endif
 
 TEST_CASE("Lottie Coverages", "[tvgLottie]")

@@ -165,7 +165,8 @@ struct LookaheadParserHandler
     bool enterArray();
     bool nextArrayValue();
     int getInt();
-    float getFloat();
+    double getDouble();
+    float getFloat() { return static_cast<float>(getDouble()); }
     const char* getString();
     char* getStringCopy();
     bool getBool();
