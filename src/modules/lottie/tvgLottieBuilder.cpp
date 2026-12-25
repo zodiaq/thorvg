@@ -931,6 +931,22 @@ void LottieBuilder::updateChildren(LottieGroup* parent, float frameNo, Inlist<Re
 }
 
 
+void LottieBuilder::prepareExpressions(LottieRootLayer* root, float frameNo)
+{
+    // toComp() can reference a layer before the reverse drawing pass visits it.
+    for (auto child : root->children) {
+        auto layer = static_cast<LottieLayer*>(child);
+        auto source = layer;
+        // Defer expression-driven chains and bound traversal for cyclic parenting.
+        for (uint32_t i = 0; source && i < root->children.count; ++i) {
+            if (source->transform && source->transform->expressions) break;
+            source = source->parent;
+        }
+        if (!source) updateTransform(layer, frameNo);
+    }
+}
+
+
 void LottieBuilder::updatePrecomp(LottieComposition* comp, LottieLayer* precomp, float frameNo)
 {
     if (precomp->children.empty()) return;
@@ -940,6 +956,7 @@ void LottieBuilder::updatePrecomp(LottieComposition* comp, LottieLayer* precomp,
     // Each precomp instance can evaluate shared layers at a different frame.
     auto restore = curRev;
     curRev = ++revCnt;
+    if (exps && comp->expressions) prepareExpressions(precomp, frameNo);
 
     ARRAY_REVERSE_FOREACH(c, precomp->children) {
         auto child = static_cast<LottieLayer*>(*c);
@@ -1784,6 +1801,7 @@ bool LottieBuilder::update(LottieComposition* comp, float frameNo)
     if (exps && comp->expressions) exps->update(comp->timeAtFrame(frameNo));
 
     curRev = ++revCnt;
+    if (exps && comp->expressions) prepareExpressions(comp->root, frameNo);
 
     //update children layers
     ARRAY_REVERSE_FOREACH(child, comp->root->children) {

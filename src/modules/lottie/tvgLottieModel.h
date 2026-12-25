@@ -686,6 +686,8 @@ struct LottieEllipse : LottieShape
 
 struct LottieTransform : LottieObject
 {
+    bool expressions = false;
+
     struct SeparateCoord
     {
         LottieFloat x = 0.0f;
