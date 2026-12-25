@@ -66,6 +66,37 @@ TEST_CASE("Lottie legacy byte colors and closing cubic", "[tvgLottie]")
     REQUIRE(Initializer::term() == Result::Success);
 }
 
+TEST_CASE("Lottie legacy path closure is independent of key order", "[tvgLottie]")
+{
+    REQUIRE(Initializer::init() == Result::Success);
+    auto pixels = renderLottie(R"({
+        "w":32,"h":32,"ip":0,"op":2,"fr":30,
+        "layers":[{"ty":4,"ip":0,"op":2,"ks":{"o":{"k":100}},"shapes":[
+            {"ty":"sh","ks":{"k":{"v":[[4,16],[28,16]],"i":[[0,16],[0,0]],"o":[[0,0],[0,16]]}},"closed":true},
+            {"ty":"sh","ks":{"k":{"c":false,"v":[[4,16],[28,16]],"i":[[0,-16],[0,0]],"o":[[0,0],[0,-16]]}},"closed":true},
+            {"ty":"fl","c":{"k":[1,0,0,1]},"o":{"k":100}}
+        ]}]})");
+    REQUIRE(pixels[20 * 32 + 16] == 0xffff0000);
+    REQUIRE(pixels[10 * 32 + 16] == 0);
+    REQUIRE(Initializer::term() == Result::Success);
+}
+
+TEST_CASE("Lottie legacy mask closure applies to animated paths", "[tvgLottie]")
+{
+    REQUIRE(Initializer::init() == Result::Success);
+    auto pixels = renderLottie(R"({
+        "v":"4.0.0","w":32,"h":32,"ip":0,"op":3,"fr":30,
+        "layers":[{"ty":1,"ip":0,"op":3,"ks":{"o":{"k":100}},"sw":32,"sh":32,"sc":"#ffffff",
+        "masksProperties":[{"mode":"a","pt":{"k":[
+            {"t":0,"s":[{"v":[[4,16],[28,16]],"i":[[0,16],[0,0]],"o":[[0,0],[0,16]]}],
+             "e":[{"v":[[4,16],[28,16]],"i":[[0,-16],[0,0]],"o":[[0,0],[0,-16]]}]},
+            {"t":1}
+        ]},"cl":true,"o":{"k":100}}]}]})", 1.0f);
+    REQUIRE(pixels[10 * 32 + 16] == 0xffffffff);
+    REQUIRE(pixels[20 * 32 + 16] == 0);
+    REQUIRE(Initializer::term() == Result::Success);
+}
+
 TEST_CASE("Lottie masks intersect the accumulated coverage", "[tvgLottie]")
 {
     REQUIRE(Initializer::init() == Result::Success);

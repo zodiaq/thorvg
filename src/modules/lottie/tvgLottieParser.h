@@ -159,7 +159,6 @@ private:
     struct Context {
         LottieLayer* layer = nullptr;
         LottieObject* parent = nullptr;
-        bool closed = false;  //legacy shapes and masks
     } context;
 
     bool violated = false;  // violated asset
