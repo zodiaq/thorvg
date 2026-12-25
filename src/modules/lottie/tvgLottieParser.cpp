@@ -143,7 +143,7 @@ bool LottieParser::getValue(TextDocument& doc)
 bool LottieParser::getValue(PathSet& path)
 {
     Array<Point> outs, ins, pts;
-    bool closed = false;
+    bool closed = context.closed;
 
     /* The shape object could be wrapped by a array
        if its part of the keyframe object */
@@ -325,13 +325,19 @@ bool LottieParser::getValue(RGB32& color)
         if (!nextArrayValue()) return false;
     }
 
-    color.r = remap255<int32_t>(getFloat());
-    color.g = remap255<int32_t>(getFloat());
-    color.b = remap255<int32_t>(getFloat());
+    auto r = getFloat();
+    auto g = getFloat();
+    auto b = getFloat();
 
-    while (nextArrayValue()) getFloat(); //drop
-
-    //TODO: color filter?
+    //Bodymovin before 4.1.9 exported byte RGBA, including the opaque alpha.
+    auto bytes = false;
+    if (nextArrayValue()) {
+        bytes = getFloat() == 255.0f;
+        while (nextArrayValue()) getFloat();
+    }
+    color.r = bytes ? nearbyintf(r) : remap255<int32_t>(r);
+    color.g = bytes ? nearbyintf(g) : remap255<int32_t>(g);
+    color.b = bytes ? nearbyintf(b) : remap255<int32_t>(b);
 
     return true;
 }
@@ -664,9 +670,12 @@ void LottieParser::getPathSet(LottiePath* obj, LottiePathSet& path)
 LottiePath* LottieParser::parsePath()
 {
     auto path = new LottiePath;
+    context.parent = path;
+    context.closed = false;
 
     while (auto key = nextObjectKey()) {
         if (parseCommon(path, key)) continue;
+        else if (KEY_AS("closed")) context.closed = getBool();
         else if (KEY_AS("ks")) getPathSet(path, path->pathset);
         else if (parseDirection(path, key)) continue;
         else skip();

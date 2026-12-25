@@ -36,6 +36,38 @@ using namespace std;
 
 #ifdef THORVG_LOTTIE_LOADER_SUPPORT
 
+#ifdef THORVG_CPU_ENGINE_SUPPORT
+static vector<uint32_t> renderLottie(const char* json, float frame = 0.0f)
+{
+    vector<uint32_t> buffer(32 * 32);
+    auto animation = unique_ptr<Animation>(Animation::gen());
+    auto canvas = unique_ptr<SwCanvas>(SwCanvas::gen());
+    REQUIRE(canvas->target(buffer.data(), 32, 32, 32, ColorSpace::ARGB8888) == Result::Success);
+    REQUIRE(animation->picture()->load(json, strlen(json), "lottie", nullptr, true) == Result::Success);
+    REQUIRE(canvas->add(animation->picture()) == Result::Success);
+    if (frame > 0.0f) REQUIRE(animation->frame(frame) == Result::Success);
+    REQUIRE(canvas->update() == Result::Success);
+    REQUIRE(canvas->draw(true) == Result::Success);
+    REQUIRE(canvas->sync() == Result::Success);
+    return buffer;
+}
+
+TEST_CASE("Lottie legacy byte colors and closing cubic", "[tvgLottie]")
+{
+    REQUIRE(Initializer::init() == Result::Success);
+    auto pixels = renderLottie(R"({
+        "v":"4.0.0","w":32,"h":32,"ip":0,"op":2,"fr":30,
+        "layers":[{"ty":4,"ip":0,"op":2,"ks":{"o":{"k":100}},"shapes":[
+            {"ty":"sh","closed":true,"ks":{"k":{"v":[[4,16],[28,16]],"i":[[0,16],[0,0]],"o":[[0,0],[0,16]]}}},
+            {"ty":"fl","c":{"k":[25,80,160,255]},"o":{"k":100}}
+        ]}]})");
+    REQUIRE(pixels[20 * 32 + 16] == 0xff1950a0);
+    REQUIRE(pixels[10 * 32 + 16] == 0);
+    REQUIRE(Initializer::term() == Result::Success);
+}
+
+#endif
+
 TEST_CASE("Lottie Coverages", "[tvgLottie]")
 {
     REQUIRE(Initializer::init() == Result::Success);
