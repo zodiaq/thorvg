@@ -530,6 +530,25 @@ TEST_CASE("Lottie trace transform before the source is drawn", "[tvgLottie]")
     REQUIRE(Initializer::term() == Result::Success);
 }
 
+TEST_CASE("Lottie trace progress loops after the last key", "[tvgLottie]")
+{
+    REQUIRE(Initializer::init() == Result::Success);
+    auto json = R"json({
+        "w":32,"h":32,"ip":0,"op":10,"fr":30,
+        "layers":[{"ty":1,"ind":1,"ip":0,"op":10,"sw":4,"sh":4,"sc":"#ff0000",
+            "ks":{"o":{"k":100},"p":{"k":[0,0],"x":"var $bm_rt=[thisLayer.effect('Trace')('Progress').value,8];"}},
+            "ef":[{"ty":5,"nm":"Trace","ef":[
+                {"ty":0,"nm":"Progress","v":{"k":[{"t":0,"s":[20],"h":1},{"t":4,"s":[4]}],
+                 "x":"var $bm_rt=thisProperty.propertyGroup(1)('Loop') == true ? thisProperty.loopOut('cycle') : value;"}},
+                {"ty":7,"nm":"Loop","v":{"k":1}}
+            ]}]
+        }]
+    })json";
+    REQUIRE(renderTrace(json, 4)[10 * 32 + 6] == 0xffff0000);
+    REQUIRE(renderTrace(json, 5)[10 * 32 + 22] == 0xffff0000);
+    REQUIRE(Initializer::term() == Result::Success);
+}
+
 #endif
 
 TEST_CASE("Lottie Expressions Thread Reuse", "[tvgLottie]")

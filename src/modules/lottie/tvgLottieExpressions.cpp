@@ -441,10 +441,14 @@ static jerry_value_t _effectProperty(const jerry_call_info_t* info, const jerry_
 {
     auto data = static_cast<ExpContent*>(jerry_object_get_native_ptr(info->function, &freeCb));
     auto name = _name(args[0]);
-    auto property = static_cast<LottieFxCustom*>(data->effect)->property(name);
+    if (!name) return jerry_undefined();
+    auto prop = static_cast<LottieFxCustom*>(data->effect)->property(name);
     tvg::free(name);
 
-    if (!property) return jerry_undefined();
+    if (!prop) return jerry_undefined();
+    auto property = prop->property;
+    if (property->type == LottieProperty::Type::Float && property->exp) return _number(prop->result);
+    if (data->exp->effect && property->type == LottieProperty::Type::Integer) return jerry_number((*static_cast<LottieInteger*>(property))(data->frameNo));
     return _buildValue(data->frameNo, property);
 }
 
@@ -936,6 +940,11 @@ static jerry_value_t _propertyGroup(const jerry_call_info_t* info, const jerry_v
 
     //intermediate group
     if (level == 1) {
+        if (data->exp->effect) {
+            auto group = jerry_function_external(_effectProperty);
+            jerry_object_set_native_ptr(group, &freeCb, _expcontent(data->exp, data->frameNo, data->exp->effect));
+            return group;
+        }
         auto group = jerry_function_external(_property);
         jerry_object_set_native_ptr(group, &freeCb, _expcontent(data));
         return group;
@@ -1133,7 +1142,12 @@ static jerry_value_t _loopOut(const jerry_call_info_t* info, const jerry_value_t
     auto data = static_cast<ExpContent*>(jerry_object_get_native_ptr(info->function, &freeCb));
     auto mode = static_cast<LottieProperty::Loop>((int) _loopCommon(args, argsCnt) + LOOP_OUT_OFFSET);
     auto key = (argsCnt > 1) ? jerry_value_as_int32(args[1]) : 0;
-    return _buildValue(data->exp->property->loop(data->frameNo, key, mode, data->exp->layer->outPoint), data->exp->property);
+    auto property = data->exp->property;
+    auto count = property->frameCnt();
+    if (count < 2 || key < 0 || static_cast<uint32_t>(key) >= count || data->frameNo <= property->frameNo(count - 1)) {
+        return _buildValue(data->frameNo, property);
+    }
+    return _buildValue(property->loop(data->frameNo, key, mode, data->exp->layer->outPoint), property);
 }
 
 

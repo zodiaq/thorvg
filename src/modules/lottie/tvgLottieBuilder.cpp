@@ -933,6 +933,18 @@ void LottieBuilder::updateChildren(LottieGroup* parent, float frameNo, Inlist<Re
 
 void LottieBuilder::prepareExpressions(LottieRootLayer* root, float frameNo)
 {
+    // Resolve sliders before other expressions read them through effect().
+    for (auto child : root->children) {
+        auto layer = static_cast<LottieLayer*>(child);
+        for (auto effect : layer->effects) {
+            if (effect->type != LottieEffect::Custom) continue;
+            for (auto& prop : static_cast<LottieFxCustom*>(effect)->props) {
+                if (prop.property->type != LottieProperty::Type::Float || !prop.property->exp) continue;
+                prop.result = (*static_cast<LottieFloat*>(prop.property))(frameNo, exps);
+            }
+        }
+    }
+
     // toComp() can reference a layer before the reverse drawing pass visits it.
     for (auto child : root->children) {
         auto layer = static_cast<LottieLayer*>(child);

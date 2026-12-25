@@ -107,6 +107,7 @@ struct LottieFxCustom : LottieEffect
     struct Property
     {
         LottieProperty* property;
+        float result = 0.0f;
         unsigned long nm = 0;  //encoded by djb2
         unsigned long mn = 0;  //encoded by djb2
     };
@@ -145,11 +146,11 @@ struct LottieFxCustom : LottieEffect
         return nullptr;
     }
 
-    LottieProperty* property(const char* name)
+    Property* property(const char* name)
     {
         auto id = djb2Encode(name);
         for (auto& p : props) {
-            if (p.mn == id || p.nm == id) return p.property;
+            if (p.mn == id || p.nm == id) return &p;
         }
         return nullptr;
     }
