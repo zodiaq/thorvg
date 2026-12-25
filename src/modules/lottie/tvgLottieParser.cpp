@@ -44,6 +44,7 @@ static unsigned long _int2str(int num)
 void LottieParser::getExpression(char* code, LottieComposition* comp, LottieLayer* layer, LottieObject* object, LottieProperty* property)
 {
     if (!comp->expressions) comp->expressions = true;
+    if (object && object->type == LottieObject::Transform) static_cast<LottieTransform*>(object)->expressions = true;
 
     auto inst = new LottieExpression;
     inst->code = code;

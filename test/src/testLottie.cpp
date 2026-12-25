@@ -515,6 +515,21 @@ TEST_CASE("Lottie trace distance along a cubic", "[tvgLottie]")
     REQUIRE(Initializer::term() == Result::Success);
 }
 
+TEST_CASE("Lottie trace transform before the source is drawn", "[tvgLottie]")
+{
+    REQUIRE(Initializer::init() == Result::Success);
+    auto pixels = renderTrace(R"json({
+        "w":32,"h":32,"ip":0,"op":2,"fr":30,
+        "layers":[
+            {"ty":4,"ind":1,"nm":"source","ip":0,"op":2,"ks":{"p":{"k":[12,8]},"o":{"k":100}},"shapes":[]},
+            {"ty":1,"ind":2,"ip":0,"op":2,"sw":4,"sh":4,"sc":"#ff0000","ks":{"o":{"k":100},
+             "p":{"k":[0,0],"x":"var $bm_rt=thisComp.layer('source').toComp([4,8]);"}}}
+        ]
+    })json");
+    REQUIRE(pixels[18 * 32 + 18] == 0xffff0000);
+    REQUIRE(Initializer::term() == Result::Success);
+}
+
 #endif
 
 TEST_CASE("Lottie Expressions Thread Reuse", "[tvgLottie]")
