@@ -336,6 +336,7 @@ struct LottieTextRange : LottieObject
         style.flags.fillColor = 0;
         style.flags.strokeColor = 0;
         style.flags.strokeWidth = 0;
+        style.flags.opacity = 0;
     }
 
     struct {
@@ -354,6 +355,7 @@ struct LottieTextRange : LottieObject
             bool fillColor : 1;
             bool strokeColor : 1;
             bool strokeWidth : 1;
+            bool opacity : 1;
         } flags;
     } style;
 
@@ -367,7 +369,8 @@ struct LottieTextRange : LottieObject
     Based based = Chars;
     Shape shape = Square;
     Unit rangeUnit = Percent;
-    uint8_t random = 0;
+    Array<uint32_t> order;
+    bool random = false;
     bool expressible = false;
 
     float factor(float frameNo, float totalLen, float idx);

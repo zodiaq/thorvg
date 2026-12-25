@@ -216,14 +216,18 @@ float LottieTextRange::factor(float frameNo, float totalLen, float idx)
     auto start = this->start(frameNo) + offset;
     auto end = this->end(frameNo) + offset;
 
-    if (random > 0) {
-        auto range = end - start;
-        auto len = (rangeUnit == Unit::Percent) ? 100.0f : totalLen;
-        auto span = int(len - range);
-        if (span != 0) {
-            start = static_cast<float>(random % span);
-            end = start + range;
+    //Randomize the selector indices once, keeping the same order across frames.
+    if (random && idx >= 0.0f && idx < totalLen) {
+        auto count = static_cast<uint32_t>(totalLen);
+        if (order.count != count) {
+            order.clear();
+            order.reserve(count);
+            for (uint32_t i = 0; i < count; ++i) {
+                order.push(i);
+                std::swap(order[i], order[rand() % (i + 1)]);
+            }
         }
+        idx = static_cast<float>(order[static_cast<uint32_t>(idx)]);
     }
 
     auto divisor = (rangeUnit == Unit::Percent) ? (100.0f / totalLen) : 1.0f;
