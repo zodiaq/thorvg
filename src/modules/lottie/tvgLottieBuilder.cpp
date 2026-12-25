@@ -931,6 +931,31 @@ void LottieBuilder::updateChildren(LottieGroup* parent, float frameNo, Inlist<Re
 }
 
 
+//An expression may read a controller before the reverse drawing pass visits it.
+void LottieBuilder::prepareExpressions(LottieRootLayer* root, float frameNo)
+{
+    for (auto child : root->children) {
+        auto layer = static_cast<LottieLayer*>(child);
+        for (auto effect : layer->effects) {
+            if (effect->type != LottieEffect::Custom) continue;
+            for (auto& prop : static_cast<LottieFxCustom*>(effect)->props) {
+                if (prop.layer) {
+                    auto index = (*static_cast<LottieInteger*>(prop.property))(frameNo);
+                    updateTransform(root->layerByIdx(index), frameNo);
+                    updateTransform(layer, frameNo);
+                } else if (prop.property->exp && prop.property->type == LottieProperty::Type::Float) {
+                    prop.result = (*static_cast<LottieFloat*>(prop.property))(frameNo, exps);
+                }
+            }
+        }
+    }
+    for (auto child : root->children) {
+        auto layer = static_cast<LottieLayer*>(child);
+        if (layer->type == LottieLayer::Null) updateTransform(layer, frameNo);
+    }
+}
+
+
 void LottieBuilder::updatePrecomp(LottieComposition* comp, LottieLayer* precomp, float frameNo)
 {
     if (precomp->children.empty()) return;
@@ -940,6 +965,7 @@ void LottieBuilder::updatePrecomp(LottieComposition* comp, LottieLayer* precomp,
     // Each precomp instance can evaluate shared layers at a different frame.
     auto restore = curRev;
     curRev = ++revCnt;
+    if (exps && comp->expressions) prepareExpressions(precomp, frameNo);
 
     ARRAY_REVERSE_FOREACH(c, precomp->children) {
         auto child = static_cast<LottieLayer*>(*c);
@@ -1817,6 +1843,8 @@ bool LottieBuilder::update(LottieComposition* comp, float frameNo)
     if (exps && comp->expressions) exps->update(comp->timeAtFrame(frameNo));
 
     curRev = ++revCnt;
+
+    if (exps && comp->expressions) prepareExpressions(comp->root, frameNo);
 
     //update children layers
     ARRAY_REVERSE_FOREACH(child, comp->root->children) {

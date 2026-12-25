@@ -30,6 +30,7 @@
 #include "tvgLottieTween.h"
 
 struct LottieLayer;
+struct LottieFxCustom;
 struct LottieObject;
 struct LottieProperty;
 
@@ -70,7 +71,7 @@ struct LottieVectorFrame
         if (interpolator) t = interpolator->map(t);
         if (hasTangent) {
             Bezier bz = {value, value + outTangent, next->value + inTangent, next->value};
-            return bz.at(bz.atApprox(t * length, length));
+            return bz.at(bz.at(t * length, length));
         } else {
             return tvg::lerp(value, next->value, t);
         }
@@ -86,14 +87,14 @@ struct LottieVectorFrame
         auto t = (frameNo - no) / (next->no - no);
         if (interpolator) t = interpolator->map(t);
         Bezier bz = {value, value + outTangent, next->value + inTangent, next->value};
-        t = bz.atApprox(t * length, length);
+        t = bz.at(t * length, length);
         return bz.angle(t >= 1.0f ? 0.99f : (t <= 0.0f ? 0.01f : t));
     }
 
     void prepare(LottieVectorFrame* next)
     {
         Bezier bz = {value, value + outTangent, next->value + inTangent, next->value};
-        length = bz.lengthApprox();
+        length = bz.length();
     }
 };
 
@@ -104,6 +105,7 @@ struct LottieExpression
     LottieLayer* layer;
     LottieObject* object;
     LottieProperty* property;
+    LottieFxCustom* effect = nullptr;
     bool disabled = false;
 
     LottieExpression() {}
@@ -115,6 +117,7 @@ struct LottieExpression
         layer = rhs->layer;
         object = rhs->object;
         property = rhs->property;
+        effect = rhs->effect;
         disabled = rhs->disabled;
     }
 

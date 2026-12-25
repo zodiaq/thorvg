@@ -109,6 +109,8 @@ struct LottieFxCustom : LottieEffect
         LottieProperty* property;
         unsigned long nm = 0;  //encoded by djb2
         unsigned long mn = 0;  //encoded by djb2
+        float result = 0.0f;
+        bool layer = false;
     };
 
     char* name = nullptr;
@@ -140,16 +142,17 @@ struct LottieFxCustom : LottieEffect
         }
         if (prop) {
             props.push({prop, });
+            props.last().layer = type == 10;
             return &props.last();
         }
         return nullptr;
     }
 
-    LottieProperty* property(const char* name)
+    Property* property(const char* name)
     {
         auto id = djb2Encode(name);
         for (auto& p : props) {
-            if (p.mn == id || p.nm == id) return p.property;
+            if (p.mn == id || p.nm == id) return &p;
         }
         return nullptr;
     }
@@ -227,6 +230,7 @@ struct LottieFxGaussianBlur : LottieEffect
 
 struct LottieMask
 {
+    unsigned long id = 0;
     LottiePathSet pathset;
     LottieFloat expand = 0.0f;
     LottieOpacity opacity = 255;
@@ -518,6 +522,7 @@ struct LottieTrimpath : LottieObject
 
     bool mergeable() override
     {
+        if (start.exp || end.exp || offset.exp) return false;
         if (!start.frames && start.value == 0.0f && !end.frames && end.value == 100.0f && !offset.frames && offset.value == 0.0f) return true;
         return false;
     }
