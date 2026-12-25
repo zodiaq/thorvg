@@ -54,6 +54,21 @@ bool LottieLoader::prepare()
         tvg::free(parser.slots);
         parser.slots = nullptr;
     }
+#if defined(THORVG_LOTTIE_EXPRESSIONS_SUPPORT) && defined(THORVG_FILE_IO_SUPPORT)
+    if (comp->expressions) {
+        for (auto asset : comp->assets) {
+            if (asset->type != LottieObject::Footage) continue;
+            auto footage = static_cast<LottieFootage*>(asset);
+            auto path = footage->src.path;
+            if (!footage->src.external || !path) continue;
+            uint32_t len;
+            if (auto json = Loader::open(path, len, true)) {
+                footage->data.Parse<rapidjson::kParseIterativeFlag>(json);
+                tvg::free(json);
+            }
+        }
+    }
+#endif
     builder.build(comp);
     release();
     return true;
