@@ -326,7 +326,7 @@ struct RenderPath
                 case PathCommand::CubicTo: {
                     Bezier bz = {curr, *p, *(p + 1), *(p + 2)};
                     auto segLen = bz.length();
-                    if (cleng + segLen >= pleng) return bz.at((pleng - cleng) / segLen);
+                    if (segLen > 0.0f && cleng + segLen >= pleng) return bz.at(bz.at(pleng - cleng, segLen));
                     cleng += segLen;
                     curr = *(p + 2);
                     p += 3;

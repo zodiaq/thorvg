@@ -481,6 +481,42 @@ TEST_CASE("Lottie Embedded Fonts Share", "[tvgLottie]")
 }
 
 #ifdef THORVG_LOTTIE_EXPRESSIONS_SUPPORT
+#ifdef THORVG_CPU_ENGINE_SUPPORT
+static vector<uint32_t> renderTrace(const char* json, float frame = 0.0f)
+{
+    vector<uint32_t> buffer(32 * 32);
+    auto animation = unique_ptr<Animation>(Animation::gen());
+    auto canvas = unique_ptr<SwCanvas>(SwCanvas::gen());
+    REQUIRE(canvas->target(buffer.data(), 32, 32, 32, ColorSpace::ARGB8888) == Result::Success);
+    REQUIRE(animation->picture()->load(json, strlen(json), "lottie", nullptr, true) == Result::Success);
+    REQUIRE(canvas->add(animation->picture()) == Result::Success);
+    if (frame > 0.0f) REQUIRE(animation->frame(frame) == Result::Success);
+    REQUIRE(canvas->update() == Result::Success);
+    REQUIRE(canvas->draw(true) == Result::Success);
+    REQUIRE(canvas->sync() == Result::Success);
+    return buffer;
+}
+
+TEST_CASE("Lottie trace distance along a cubic", "[tvgLottie]")
+{
+    REQUIRE(Initializer::init() == Result::Success);
+    auto pixels = renderTrace(R"json({
+        "w":32,"h":32,"ip":0,"op":2,"fr":30,
+        "layers":[
+            {"ty":1,"ind":1,"ip":0,"op":2,"sw":4,"sh":4,"sc":"#ff0000","ks":{"o":{"k":100},
+             "p":{"k":[0,0],"x":"var path=thisComp.layer('bar')('ADBE Root Vectors Group')(1)('ADBE Vector Shape');var $bm_rt=path.pointOnPath(0.5);"}}},
+            {"ty":4,"ind":2,"nm":"bar","ip":0,"op":2,"ks":{"o":{"k":100}},"shapes":[
+                {"ty":"sh","ks":{"k":{"c":false,"v":[[0,16],[24,16]],"i":[[0,0],[-24,0]],"o":[[0,0],[0,0]]}}}
+            ]}
+        ]
+    })json");
+    // The midpoint is x = 12 by distance, but x = 3 at t = 0.5.
+    REQUIRE(pixels[18 * 32 + 14] == 0xffff0000);
+    REQUIRE(Initializer::term() == Result::Success);
+}
+
+#endif
+
 TEST_CASE("Lottie Expressions Thread Reuse", "[tvgLottie]")
 {
     REQUIRE(Initializer::init(0) == Result::Success);
