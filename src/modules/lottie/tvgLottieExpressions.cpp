@@ -292,6 +292,7 @@ static jerry_value_t _buildValue(float frameNo, LottieProperty* property)
 {
     switch (property->type) {
         case LottieProperty::Type::Integer: return _number((float)(*static_cast<LottieInteger*>(property))(frameNo));
+        case LottieProperty::Type::Time: return _number(static_cast<float>((*static_cast<LottieTime*>(property))(frameNo)));
         case LottieProperty::Type::Float: return _number((*static_cast<LottieFloat*>(property))(frameNo));
         case LottieProperty::Type::Scalar: return _point((*static_cast<LottieScalar*>(property))(frameNo));
         case LottieProperty::Type::Vector: return _point((*static_cast<LottieVector*>(property))(frameNo));

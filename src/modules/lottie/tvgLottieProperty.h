@@ -147,7 +147,8 @@ struct LottieProperty
         ColorStop,
         TextDoc,
         Image,
-        Scalar3
+        Scalar3,
+        Time
     };
     enum class Loop : uint8_t {None = 0, InCycle = 1, InPingPong, InOffset, InContinue, OutCycle, OutPingPong, OutOffset, OutContinue};
 
@@ -498,6 +499,17 @@ struct LottieAsset : LottieProperty, AssetSrc
     void copy(LottieAsset& rhs, bool shallow = true);
 };
 
+//Time remapping determines visibility and hold-key boundaries in nested compositions.
+template<>
+inline double LottieScalarFrame<double>::interpolate(LottieScalarFrame* next, float frameNo)
+{
+    if (interpolator == &LottieInterpolator::holdInterpolator) return value;
+    auto t = static_cast<double>(frameNo - no) / static_cast<double>(next->no - no);
+    if (interpolator && !static_cast<LottieInterpolator*>(interpolator)->p.linear) t = interpolator->map(static_cast<float>(t));
+    return value + (next->value - value) * t;
+}
+
+using LottieTime = LottieGenericProperty<LottieScalarFrame<double>, double, LottieProperty::Type::Time>;
 using LottieFloat = LottieGenericProperty<LottieScalarFrame<float>, float, LottieProperty::Type::Float>;
 using LottieInteger = LottieGenericProperty<LottieScalarFrame<int8_t>, int8_t, LottieProperty::Type::Integer>;
 using LottieScalar = LottieGenericProperty<LottieScalarFrame<Point>, Point, LottieProperty::Type::Scalar>;

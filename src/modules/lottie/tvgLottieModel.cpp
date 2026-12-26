@@ -605,8 +605,14 @@ void LottieGroup::prepare()
 
 float LottieRootLayer::remap(LottieComposition* comp, float frameNo, LottieExpressions* exp)
 {
-    if (timeRemap.frames || timeRemap.value >= 0.0f) return comp->frameAtTime(timeRemap(frameNo, exp));
-    return (frameNo - startFrame) / timeStretch;
+    double local;
+    if (timeRemap.frames || timeRemap.value >= 0.0) {
+        local = std::max(0.0, timeRemap(frameNo, exp) * static_cast<double>(comp->frameRate));
+    } else local = (static_cast<double>(frameNo) - startFrame) / static_cast<double>(timeStretch);
+
+    //Keep a sample just before a hold key on the same side of that key.
+    auto frame = static_cast<float>(local);
+    return static_cast<double>(frame) > local ? nextafterf(frame, -INFINITY) : frame;
 }
 
 LottieLayer* LottieRootLayer::layerById(unsigned long id)

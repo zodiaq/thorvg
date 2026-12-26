@@ -273,13 +273,21 @@ bool LottieParser::getValue(uint8_t& val)
 
 bool LottieParser::getValue(float& val)
 {
+    double value = 0.0;
+    getValue(value);
+    val = static_cast<float>(value);
+    return false;
+}
+
+bool LottieParser::getValue(double& val)
+{
     if (peekType() == kArrayType) {
         enterArray();
-        if (nextArrayValue()) val = getFloat();
+        if (nextArrayValue()) val = getDouble();
         //discard rest
-        while (nextArrayValue()) getFloat();
+        while (nextArrayValue()) getDouble();
     } else {
-        val = getFloat();
+        val = getDouble();
     }
     return false;
 }
@@ -1570,6 +1578,16 @@ void LottieParser::parseEffects(LottieLayer* layer)
     }
 }
 
+//A frame belongs to [ip, op). Rounding either boundary down can switch
+//layers one frame early when a fractional frame lies just above an integer.
+float LottieParser::getFrameBoundary()
+{
+    auto boundary = getDouble();
+    auto frame = static_cast<float>(boundary);
+    return static_cast<double>(frame) < boundary ? nextafterf(frame, INFINITY) : frame;
+}
+
+
 LottieLayer* LottieParser::parseLayer(LottieRootLayer* precomp)
 {
     auto layer = new LottieLayer;
@@ -1604,9 +1622,9 @@ LottieLayer* LottieParser::parseLayer(LottieRootLayer* precomp)
             parseShapes(layer->children);
             shapes = true;
         }
-        else if (KEY_AS("ip")) layer->inPoint = getFloat();
-        else if (KEY_AS("op")) layer->outPoint = getFloat();
-        else if (KEY_AS("st")) layer->startFrame = getFloat();
+        else if (KEY_AS("ip")) layer->inPoint = getFrameBoundary();
+        else if (KEY_AS("op")) layer->outPoint = getFrameBoundary();
+        else if (KEY_AS("st")) layer->startFrame = getDouble();
         else if (KEY_AS("bm")) layer->blendMethod = (BlendMethod) getInt();
         else if (KEY_AS("parent")) layer->pix = getInt();
         else if (KEY_AS("tm")) parseTimeRemap(layer);
@@ -1693,6 +1711,11 @@ LottieProperty* LottieParser::parse(LottieSlot* slot)
     context = {slot->context.layer, slot->context.parent};
 
     switch (slot->type) {
+        case LottieProperty::Type::Time: {
+            prop = new LottieTime;
+            parseSlotProperty(*static_cast<LottieTime*>(prop));
+            break;
+        }
         case LottieProperty::Type::Float: {
             prop = new LottieFloat;
             parseSlotProperty(*static_cast<LottieFloat*>(prop));
