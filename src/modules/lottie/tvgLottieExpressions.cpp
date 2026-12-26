@@ -25,6 +25,7 @@
 #include "tvgCompressor.h"
 #include "tvgLottieModel.h"
 #include "tvgLottieExpressions.h"
+#include "tvgLottieBuilder.h"
 #include "tvgLock.h"
 
 #ifdef THORVG_LOTTIE_EXPRESSIONS_SUPPORT
@@ -273,8 +274,9 @@ static unsigned long _idByName(jerry_value_t args)
 
 static jerry_value_t _toComp(const jerry_call_info_t* info, const jerry_value_t args[], const jerry_length_t argsCnt)
 {
-    auto layer = static_cast<LottieLayer*>(jerry_object_get_native_ptr(info->function, nullptr));
-    return _point2d(_point2d(args[0]) * layer->cache.matrix);
+    auto data = static_cast<ExpContent*>(jerry_object_get_native_ptr(info->function, &freeCb));
+    auto layer = static_cast<LottieLayer*>(data->obj);
+    return _point2d(_point2d(args[0]) * data->exp->comp->builder->layerMatrix(layer, data->frameNo));
 }
 
 
@@ -549,14 +551,13 @@ static void _buildLayer(jerry_value_t context, float frameNo, LottieLayer* layer
     }
 #endif
 
+    auto data = _expcontent(exp, frameNo, layer, 3);
     auto toComp = jerry_function_external(_toComp);
     jerry_object_set_sz(context, "toComp", toComp);
-    jerry_object_set_native_ptr(toComp, nullptr, layer);
+    jerry_object_set_native_ptr(toComp, &freeCb, data);
     jerry_value_free(toComp);
 
     //content("name"), #look for the named property from a layer
-    auto data = _expcontent(exp, frameNo, layer, 2);
-
     auto content = jerry_function_external(_content);
     jerry_object_set_sz(context, EXP_CONTENT, content);
     jerry_object_set_native_ptr(content, &freeCb, data);
@@ -816,9 +817,16 @@ static jerry_value_t _tangentOnPath(const jerry_call_info_t* info, const jerry_v
     auto& out = RenderPath::scratch();
     (*pathset)(data->frameNo, out, nullptr, nullptr);
 
-    auto a = out.point(std::max(0.0f, progress - 0.001f));
-    auto b = out.point(std::min(1.0f, progress + 0.001f));
-    Point t = {b.x - a.x, b.y - a.y};
+    if (out.empty()) return jerry_undefined();
+
+    if (progress == 0.0f) progress = 0.999f;
+    else if (progress == 1.0f && out.cmds.last() != PathCommand::Close) progress = 0.0f;
+
+    // lottie-web's 150 distance samples map the first interval to the segment origin.
+    constexpr auto firstInterval = 1.0f / 149.0f;
+    Point t{};
+    auto a = out.point(progress, &t, firstInterval);
+    if (tvg::zero(t.x) && tvg::zero(t.y)) t = out.point(progress + 0.001f, nullptr, firstInterval) - a;
     auto len = tvg::length(t);
     if (len > 0.0f) {
         t.x /= len;

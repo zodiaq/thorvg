@@ -176,6 +176,7 @@ struct LottieBuilder
 
     bool update(LottieComposition* comp, float progress);
     void build(LottieComposition* comp);
+    const Matrix& layerMatrix(LottieLayer* layer, float frameNo);
 
     const AssetResolver* resolver = nullptr;  //do not free this
     AudioResolver audioResolver;

@@ -39,6 +39,7 @@
 #endif
 
 struct LottieComposition;
+struct LottieBuilder;
 
 struct LottieStroke
 {
@@ -686,6 +687,8 @@ struct LottieEllipse : LottieShape
 
 struct LottieTransform : LottieObject
 {
+    bool expressions = false;
+
     struct SeparateCoord
     {
         LottieFloat x = 0.0f;
@@ -1276,6 +1279,7 @@ struct LottieComposition
         if (frameNo > root->outPoint - 1.0f) frameNo = root->outPoint - 1.0f;
     }
 
+    LottieBuilder* builder = nullptr;
     LottieRootLayer* root = nullptr;
     char* name = nullptr;
     float w, h;

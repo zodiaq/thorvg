@@ -175,6 +175,19 @@ static bool _update(LottieTransform* transform, float frameNo, Matrix& matrix, u
     return true;
 }
 
+const Matrix& LottieBuilder::layerMatrix(LottieLayer* layer, float frameNo)
+{
+    // toComp() may run before its source is drawn. Avoid re-entering the
+    // expression evaluator for transforms that depend on expressions.
+    auto source = layer;
+    auto limit = layer->precomp->children.count;
+    while (source && source->cache.revision != curRev) {
+        if (!limit-- || (source->transform && source->transform->expressions)) return layer->cache.matrix;
+        source = source->parent;
+    }
+    updateTransform(layer, frameNo);
+    return layer->cache.matrix;
+}
 
 void LottieBuilder::updateTransform(LottieLayer* layer, float frameNo)
 {
@@ -1799,6 +1812,7 @@ void LottieBuilder::build(LottieComposition* comp)
 {
     if (!comp) return;
 
+    comp->builder = this;
     comp->root->scene = Scene::gen();
 
     _buildComposition(comp, comp->root);

@@ -36,6 +36,109 @@ using namespace std;
 
 #ifdef THORVG_LOTTIE_LOADER_SUPPORT
 
+#if defined(THORVG_CPU_ENGINE_SUPPORT) && defined(THORVG_LOTTIE_EXPRESSIONS_SUPPORT)
+static vector<uint32_t> renderLottie(const char* json, float frame = 0.0f, const char* resourcePath = nullptr)
+{
+    vector<uint32_t> buffer(32 * 32);
+    auto animation = unique_ptr<Animation>(Animation::gen());
+    auto canvas = unique_ptr<SwCanvas>(SwCanvas::gen());
+    REQUIRE(canvas->target(buffer.data(), 32, 32, 32, ColorSpace::ARGB8888) == Result::Success);
+    REQUIRE(animation->picture()->load(json, strlen(json), "lottie", resourcePath, true) == Result::Success);
+    REQUIRE(canvas->add(animation->picture()) == Result::Success);
+    if (frame > 0.0f) REQUIRE(animation->frame(frame) == Result::Success);
+    REQUIRE(canvas->update() == Result::Success);
+    REQUIRE(canvas->draw(true) == Result::Success);
+    REQUIRE(canvas->sync() == Result::Success);
+    return buffer;
+}
+
+TEST_CASE("Lottie trace distance along a cubic", "[tvgLottie]")
+{
+    REQUIRE(Initializer::init() == Result::Success);
+    auto pixels = renderLottie(R"json({
+        "w":32,"h":32,"ip":0,"op":2,"fr":30,
+        "layers":[
+            {"ty":1,"ind":1,"ip":0,"op":2,"sw":4,"sh":4,"sc":"#ff0000","ks":{"o":{"k":100},
+             "p":{"k":[0,0],"x":"var path=thisComp.layer('bar')('ADBE Root Vectors Group')(1)('ADBE Vector Shape');var $bm_rt=path.pointOnPath(0.5);"}}},
+            {"ty":4,"ind":2,"nm":"bar","ip":0,"op":2,"ks":{"o":{"k":100}},"shapes":[
+                {"ty":"sh","ks":{"k":{"c":false,"v":[[0,16],[24,16]],"i":[[0,0],[-24,0]],"o":[[0,0],[0,0]]}}}
+            ]}
+        ]
+    })json");
+    // The midpoint is x = 12 by distance, but x = 3 at t = 0.5.
+    REQUIRE(pixels[18 * 32 + 14] == 0xffff0000);
+    REQUIRE(Initializer::term() == Result::Success);
+}
+
+TEST_CASE("Lottie trace transform before the source is drawn", "[tvgLottie]")
+{
+    REQUIRE(Initializer::init() == Result::Success);
+    auto pixels = renderLottie(R"json({
+        "w":32,"h":32,"ip":0,"op":2,"fr":30,
+        "layers":[
+            {"ty":4,"ind":1,"nm":"source","ip":0,"op":2,"ks":{"p":{"k":[12,8]},"o":{"k":100}},"shapes":[]},
+            {"ty":1,"ind":2,"ip":0,"op":2,"sw":4,"sh":4,"sc":"#ff0000","ks":{"o":{"k":100},
+             "p":{"k":[0,0],"x":"var $bm_rt=thisComp.layer('source').toComp([4,8]);"}}}
+        ]
+    })json");
+    REQUIRE(pixels[18 * 32 + 18] == 0xffff0000);
+    REQUIRE(Initializer::term() == Result::Success);
+}
+
+TEST_CASE("Lottie trace tangent at the midpoint of a short cubic", "[tvgLottie]")
+{
+    REQUIRE(Initializer::init() == Result::Success);
+    const char* json = R"json({
+        "w":32,"h":32,"ip":0,"op":2,"fr":1,
+        "layers":[
+            {"ty":1,"ind":1,"ip":0,"op":2,"sw":4,"sh":4,"sc":"#ff0000","ks":{"o":{"k":100},
+             "p":{"k":[0,0],"x":"var path=thisComp.layer('bar')('ADBE Root Vectors Group')(1)('ADBE Vector Shape');var t=path.tangentOnPath(0.5);var $bm_rt=[16+10*t[0],16+10*t[1]];"}}},
+            {"ty":4,"ind":2,"nm":"bar","ip":0,"op":2,"ks":{"o":{"k":100}},"shapes":[
+                {"ty":"sh","ks":{"k":{"v":[[0,0],[4,0]],"i":[[0,0],[-1,1]],"o":[[1,1],[0,0]],"c":false}}}]}]})json";
+    REQUIRE(renderLottie(json, 1.0f)[18 * 32 + 28] == 0xffff0000);
+    REQUIRE(Initializer::term() == Result::Success);
+}
+
+TEST_CASE("Lottie forward tangent starts on the outgoing segment", "[tvgLottie]")
+{
+    REQUIRE(Initializer::init() == Result::Success);
+    const char* json = R"json({
+        "w":32,"h":32,"ip":0,"op":2,"fr":1,"layers":[
+            {"ty":1,"ip":0,"op":2,"sw":4,"sh":4,"sc":"#ff0000","ks":{"o":{"k":100},
+             "p":{"k":[0,0],"x":"var path=thisComp.layer('bar')('ADBE Root Vectors Group')(1)('ADBE Vector Shape');var t=path.tangentOnPath(0.5+time*0.01);var $bm_rt=[16+10*t[0],16+10*t[1]];"}}},
+            {"ty":4,"nm":"bar","ip":0,"op":2,"ks":{"o":{"k":100}},"shapes":[
+                {"ty":"sh","ks":{"k":{"v":[[0,0],[10,0],[10,10]],"i":[[0,0],[-3,0],[0,-3]],"o":[[3,0],[0,3],[0,0]],"c":false}}}]}]})json";
+    REQUIRE(renderLottie(json)[18 * 32 + 18] == 0xffff0000);
+    REQUIRE(renderLottie(json, 1.0f)[28 * 32 + 18] == 0xffff0000);
+    REQUIRE(Initializer::term() == Result::Success);
+}
+
+static vector<uint32_t> traceEndpoint(bool closed)
+{
+    string json = R"json({
+        "w":32,"h":32,"ip":0,"op":2,"fr":30,
+        "layers":[
+            {"ty":1,"ind":1,"ip":0,"op":2,"sw":4,"sh":4,"sc":"#ff0000","ks":{"o":{"k":100},
+             "p":{"k":[0,0],"x":"var path=thisComp.layer('bar')('ADBE Root Vectors Group')(1)('ADBE Vector Shape');var t=path.tangentOnPath(1);var $bm_rt=[16+10*t[0],16+10*t[1]];"}}},
+            {"ty":4,"ind":2,"nm":"bar","ip":0,"op":2,"ks":{"o":{"k":100}},"shapes":[
+                {"ty":"sh","ks":{"k":{"c":)json";
+    json += closed ? "true" : "false";
+    json += R"json(,"v":[[4,4],[20,4],[20,20]],"i":[[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0]]}}}
+            ]}
+        ]
+    })json";
+    return renderLottie(json.c_str());
+}
+
+TEST_CASE("Lottie trace tangent at path endpoints", "[tvgLottie]")
+{
+    REQUIRE(Initializer::init() == Result::Success);
+    REQUIRE(traceEndpoint(true)[18 * 32 + 18] == 0xffff0000);
+    REQUIRE(traceEndpoint(false)[18 * 32 + 18] == 0xffff0000);
+    REQUIRE(Initializer::term() == Result::Success);
+}
+#endif
+
 TEST_CASE("Lottie Coverages", "[tvgLottie]")
 {
     REQUIRE(Initializer::init() == Result::Success);
