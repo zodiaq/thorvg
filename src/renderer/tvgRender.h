@@ -298,7 +298,7 @@ struct RenderPath
         cmds.push(PathCommand::CubicTo);
     }
 
-    Point point(float progress)
+    Point point(float progress, Point* tangent = nullptr)
     {
         if (progress <= 0.0f) return pts.first();
         else if (progress >= 1.0f) return pts.last();
@@ -326,7 +326,11 @@ struct RenderPath
                 case PathCommand::CubicTo: {
                     Bezier bz = {curr, *p, *(p + 1), *(p + 2)};
                     auto segLen = bz.length();
-                    if (segLen > 0.0f && cleng + segLen >= pleng) return bz.at(bz.at(pleng - cleng, segLen));
+                    if (segLen > 0.0f && cleng + segLen >= pleng) {
+                        auto t = bz.at(pleng - cleng, segLen);
+                        if (tangent) *tangent = bz.tangent(t);
+                        return bz.at(t);
+                    }
                     cleng += segLen;
                     curr = *(p + 2);
                     p += 3;

@@ -819,11 +819,11 @@ static jerry_value_t _tangentOnPath(const jerry_call_info_t* info, const jerry_v
 
     if (out.empty()) return jerry_undefined();
 
-    // Sample forward on closed paths so the incoming edge does not set the orientation at the seam.
-    auto closed = out.cmds.last() == PathCommand::Close;
-    auto a = out.point(closed ? progress : std::max(0.0f, progress - 0.001f));
-    auto b = out.point(std::min(1.0f, progress + 0.001f));
-    Point t = {b.x - a.x, b.y - a.y};
+    if (progress == 1.0f && out.cmds.last() != PathCommand::Close) progress = 0.0f;
+    // Nearby distances can resolve to the same parameter on short curves.
+    Point t{};
+    auto a = out.point(progress, &t);
+    if (tvg::zero(t.x) && tvg::zero(t.y)) t = out.point(progress + 0.001f) - a;
     auto len = tvg::length(t);
     if (len > 0.0f) {
         t.x /= len;

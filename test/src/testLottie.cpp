@@ -530,17 +530,42 @@ TEST_CASE("Lottie trace transform before the source is drawn", "[tvgLottie]")
     REQUIRE(Initializer::term() == Result::Success);
 }
 
-TEST_CASE("Lottie trace tangent at a closed path endpoint", "[tvgLottie]")
+TEST_CASE("Lottie trace tangent at the midpoint of a short cubic", "[tvgLottie]")
 {
     REQUIRE(Initializer::init() == Result::Success);
     const char* json = R"json({
         "w":32,"h":32,"ip":0,"op":2,"fr":1,
         "layers":[
             {"ty":1,"ind":1,"ip":0,"op":2,"sw":4,"sh":4,"sc":"#ff0000","ks":{"o":{"k":100},
-             "p":{"k":[0,0],"x":"var path=thisComp.layer('bar')('ADBE Root Vectors Group')(1)('ADBE Vector Shape');var t=path.tangentOnPath(time);var $bm_rt=[16+10*t[0],16+10*t[1]];"}}},
+             "p":{"k":[0,0],"x":"var path=thisComp.layer('bar')('ADBE Root Vectors Group')(1)('ADBE Vector Shape');var t=path.tangentOnPath(0.5);var $bm_rt=[16+10*t[0],16+10*t[1]];"}}},
             {"ty":4,"ind":2,"nm":"bar","ip":0,"op":2,"ks":{"o":{"k":100}},"shapes":[
-                {"ty":"sh","ks":{"k":{"v":[[4,4],[20,4],[20,20]],"i":[[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0]],"c":true}}}]}]})json";
-    REQUIRE(renderTrace(json, 1.0f)[18 * 32 + 18] == 0xffff0000);
+                {"ty":"sh","ks":{"k":{"v":[[0,0],[4,0]],"i":[[0,0],[-1,1]],"o":[[1,1],[0,0]],"c":false}}}]}]})json";
+    REQUIRE(renderTrace(json, 1.0f)[18 * 32 + 28] == 0xffff0000);
+    REQUIRE(Initializer::term() == Result::Success);
+}
+
+static vector<uint32_t> traceEndpoint(bool closed)
+{
+    string json = R"json({
+        "w":32,"h":32,"ip":0,"op":2,"fr":30,
+        "layers":[
+            {"ty":1,"ind":1,"ip":0,"op":2,"sw":4,"sh":4,"sc":"#ff0000","ks":{"o":{"k":100},
+             "p":{"k":[0,0],"x":"var path=thisComp.layer('bar')('ADBE Root Vectors Group')(1)('ADBE Vector Shape');var t=path.tangentOnPath(1);var $bm_rt=[16+10*t[0],16+10*t[1]];"}}},
+            {"ty":4,"ind":2,"nm":"bar","ip":0,"op":2,"ks":{"o":{"k":100}},"shapes":[
+                {"ty":"sh","ks":{"k":{"c":)json";
+    json += closed ? "true" : "false";
+    json += R"json(,"v":[[4,4],[20,4],[20,20]],"i":[[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0]]}}}
+            ]}
+        ]
+    })json";
+    return renderTrace(json.c_str());
+}
+
+TEST_CASE("Lottie trace tangent at path endpoints", "[tvgLottie]")
+{
+    REQUIRE(Initializer::init() == Result::Success);
+    REQUIRE(traceEndpoint(true)[18 * 32 + 18] == 0xffff0000);
+    REQUIRE(traceEndpoint(false)[18 * 32 + 28] == 0xffff0000);
     REQUIRE(Initializer::term() == Result::Success);
 }
 
