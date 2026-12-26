@@ -30,6 +30,8 @@
 
 #ifdef THORVG_LOTTIE_EXPRESSIONS_SUPPORT
 
+#include "tvgLottieParser.h"
+
 #ifdef THORVG_THREAD_SUPPORT
     #include "jerryscript-port.h"
 #endif
@@ -254,9 +256,9 @@ static jerry_object_native_info_t freeCb {contentFree, 0, 0};
 static char* _name(jerry_value_t args)
 {
     auto arg0 = jerry_value_to_string(args);
-    auto len = jerry_string_length(arg0);
+    auto len = 3 * jerry_string_length(arg0);
     auto name = tvg::malloc<jerry_char_t>(len * sizeof(jerry_char_t) + 1);
-    jerry_string_to_buffer(arg0, JERRY_ENCODING_UTF8, name, len);
+    len = jerry_string_to_buffer(arg0, JERRY_ENCODING_UTF8, name, len);
     name[len] = '\0';
     jerry_value_free(arg0);
     return (char*) name;
@@ -1001,6 +1003,39 @@ static jerry_value_t _layerChild(const jerry_call_info_t* info, const jerry_valu
 }
 
 
+static jerry_object_native_info_t footageInfo {};
+
+//Footage layers expose JSON through layer("Data")("Outline")(key)...
+static jerry_value_t _footage(const jerry_call_info_t* info, const jerry_value_t args[], const jerry_length_t argsCnt)
+{
+    if (!argsCnt) return jerry_undefined();
+    auto value = static_cast<rapidjson::Value*>(jerry_object_get_native_ptr(info->function, &footageInfo));
+    if (!value) return jerry_undefined();
+    auto key = _name(args[0]);
+    if (value->IsObject()) {
+        auto member = value->FindMember(key);
+        if (member != value->MemberEnd()) value = &member->value;
+        else if (strcmp(key, "Data") && strcmp(key, "Outline")) value = nullptr;
+    } else if (value->IsArray()) {
+        auto space = strrchr(key, ' ');
+        auto start = space ? space + 1 : key;
+        char* end;
+        auto index = strtoul(start, &end, 10);
+        value = end != start && !*end && index < value->Size() ? &(*value)[static_cast<uint32_t>(index)] : nullptr;
+    }
+    tvg::free(key);
+    if (!value) return jerry_undefined();
+    if (value->IsNumber()) return jerry_number(value->GetFloat());
+    if (value->IsString()) return jerry_string_sz(value->GetString());
+    if (value->IsBool()) return jerry_boolean(value->GetBool());
+    if (value->IsNull()) return jerry_undefined();
+
+    auto obj = jerry_function_external(_footage);
+    jerry_object_set_native_ptr(obj, &footageInfo, value);
+    return obj;
+}
+
+
 static jerry_value_t _layer(const jerry_call_info_t* info, const jerry_value_t args[], const jerry_length_t argsCnt)
 {
     auto data = static_cast<ExpContent*>(jerry_object_get_native_ptr(info->function, &freeCb));
@@ -1009,6 +1044,17 @@ static jerry_value_t _layer(const jerry_call_info_t* info, const jerry_value_t a
     //either index or name
     auto layer = jerry_value_is_number(args[0]) ? comp->layerByIdx((uint16_t)jerry_value_as_int32(args[0])) : comp->layerById(_idByName(args[0]));
     if (!layer) return jerry_undefined();
+
+    if (layer->type == LottieLayer::Footage) {
+        for (auto asset : data->exp->comp->assets) {
+            if (asset->id != layer->rid || asset->type != LottieObject::Footage) continue;
+            auto obj = jerry_function_external(_footage);
+            auto value = static_cast<rapidjson::Value*>(&static_cast<LottieFootage*>(asset)->data);
+            jerry_object_set_native_ptr(obj, &footageInfo, value);
+            return obj;
+        }
+        return jerry_undefined();
+    }
 
     auto obj = jerry_function_external(_layerChild);
     jerry_object_set_native_ptr(obj, &freeCb, _expcontent(data->exp, data->frameNo, layer));

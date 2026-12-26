@@ -1050,6 +1050,7 @@ LottieObject* LottieParser::parseAsset()
     float width = 0.0f;
     float height = 0.0f;
     auto embedded = false;
+    auto footage = false;
 
     while (auto key = nextObjectKey()) {
         if (KEY_AS("id"))
@@ -1061,6 +1062,7 @@ LottieObject* LottieParser::parseAsset()
             }
         }
         else if (KEY_AS("layers")) obj = parseLayers();
+        else if (KEY_AS("t") && peekType() == kNumberType) footage = getInt() == 3;
         else if (KEY_AS("u")) subPath = getString();
         else if (KEY_AS("p")) data = getString();
         else if (KEY_AS("w")) width = getFloat();
@@ -1070,7 +1072,16 @@ LottieObject* LottieParser::parseAsset()
         else skip();
     }
     if (data && !obj) {
-        if (!strncmp(data, "data:image/", 11) || width != 0.0f || height != 0.0f) {
+        if (footage) {
+#ifdef THORVG_LOTTIE_EXPRESSIONS_SUPPORT
+            if (!expressions || embedded || !dirName) return nullptr;
+            auto ext = strrchr(data, '.');
+            if (!ext || strcasecmp(ext, ".json") || strstr(data, "..") || (subPath && strstr(subPath, ".."))) return nullptr;
+            auto asset = new LottieFootage;
+            parseAssetSource(asset->src, data, subPath, "data:application/json", false, asset->src.external);
+            obj = asset;
+#endif
+        } else if (!strncmp(data, "data:image/", 11) || width != 0.0f || height != 0.0f) {
             obj = new LottieImage;
             parseImage(static_cast<LottieImage*>(obj), data, subPath, width, height, embedded);
             if (sid) registerSlot(static_cast<LottieImage*>(obj), sid, static_cast<LottieImage*>(obj)->asset);
@@ -1338,6 +1349,7 @@ void LottieParser::parseText(Array<LottieObject*>& parent)
     enterObject();
 
     auto text = new LottieText;
+    context.parent = text;
 
     while (auto key = nextObjectKey()) {
         if (KEY_AS("d")) parseProperty(text->doc, text);

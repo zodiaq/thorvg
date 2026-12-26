@@ -25,7 +25,17 @@
 
 #include "tvgCommon.h"
 #include "tvgLottieParserHandler.h"
-#include "tvgLottieProperty.h"
+#include "tvgLottieModel.h"
+
+#ifdef THORVG_LOTTIE_EXPRESSIONS_SUPPORT
+struct LottieFootage : LottieObject
+{
+    AssetSrc src;
+    rapidjson::Document data;
+
+    LottieFootage() : LottieObject(LottieObject::Footage) {}
+};
+#endif
 
 struct LottieParser : LookaheadParserHandler
 {

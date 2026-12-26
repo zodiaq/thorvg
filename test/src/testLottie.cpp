@@ -37,13 +37,13 @@ using namespace std;
 #ifdef THORVG_LOTTIE_LOADER_SUPPORT
 
 #ifdef THORVG_CPU_ENGINE_SUPPORT
-static vector<uint32_t> renderLottie(const char* json, float frame = 0.0f)
+static vector<uint32_t> renderLottie(const char* json, float frame = 0.0f, const char* resourcePath = nullptr)
 {
     vector<uint32_t> buffer(32 * 32);
     auto animation = unique_ptr<Animation>(Animation::gen());
     auto canvas = unique_ptr<SwCanvas>(SwCanvas::gen());
     REQUIRE(canvas->target(buffer.data(), 32, 32, 32, ColorSpace::ARGB8888) == Result::Success);
-    REQUIRE(animation->picture()->load(json, strlen(json), "lottie", nullptr, true) == Result::Success);
+    REQUIRE(animation->picture()->load(json, strlen(json), "lottie", resourcePath, true) == Result::Success);
     REQUIRE(canvas->add(animation->picture()) == Result::Success);
     if (frame > 0.0f) REQUIRE(animation->frame(frame) == Result::Success);
     REQUIRE(canvas->update() == Result::Success);
@@ -216,6 +216,24 @@ TEST_CASE("Lottie expression samples a path before a dynamic trim", "[tvgLottie]
     })json");
     REQUIRE(pixels[18 * 32 + 18] == 0xffff0000);
     REQUIRE(pixels[2 * 32 + 2] == 0);
+    REQUIRE(Initializer::term() == Result::Success);
+}
+#endif
+
+#if defined(THORVG_LOTTIE_EXPRESSIONS_SUPPORT) && defined(THORVG_FILE_IO_SUPPORT)
+TEST_CASE("Lottie footage exposes local JSON array values to expressions", "[tvgLottie]")
+{
+    REQUIRE(Initializer::init() == Result::Success);
+    auto pixels = renderLottie(R"json({
+        "w":32,"h":32,"ip":0,"op":2,"fr":30,
+        "assets":[{"id":"values","u":"","p":"footage-values.json","e":0,"t":3}],
+        "layers":[
+            {"ty":15,"ind":1,"nm":"Values","refId":"values","ip":0,"op":2,"ks":{"o":{"k":100}}},
+            {"ty":1,"ind":2,"ip":0,"op":2,"sw":32,"sh":32,"sc":"#ff0000",
+             "ks":{"o":{"k":0,"x":"var $bm_rt=thisComp.layer('Values')('Data')('Outline')('samples')('samples 0')('opacity');"}}}
+        ]
+    })json", 0.0f, TEST_DIR);
+    REQUIRE(pixels[16 * 32 + 16] == 0xffff0000);
     REQUIRE(Initializer::term() == Result::Success);
 }
 #endif
