@@ -36,6 +36,54 @@ using namespace std;
 
 #ifdef THORVG_LOTTIE_LOADER_SUPPORT
 
+#ifdef THORVG_CPU_ENGINE_SUPPORT
+static vector<uint32_t> renderLottie(const char* json, float frame = 0.0f, const char* resourcePath = nullptr)
+{
+    vector<uint32_t> buffer(32 * 32);
+    auto animation = unique_ptr<Animation>(Animation::gen());
+    auto canvas = unique_ptr<SwCanvas>(SwCanvas::gen());
+    REQUIRE(canvas->target(buffer.data(), 32, 32, 32, ColorSpace::ARGB8888) == Result::Success);
+    REQUIRE(animation->picture()->load(json, strlen(json), "lottie", resourcePath, true) == Result::Success);
+    REQUIRE(canvas->add(animation->picture()) == Result::Success);
+    if (frame > 0.0f) REQUIRE(animation->frame(frame) == Result::Success);
+    REQUIRE(canvas->update() == Result::Success);
+    REQUIRE(canvas->draw(true) == Result::Success);
+    REQUIRE(canvas->sync() == Result::Success);
+    return buffer;
+}
+
+TEST_CASE("Lottie time remapping preserves decimal frame boundaries", "[tvgLottie]")
+{
+    REQUIRE(Initializer::init() == Result::Success);
+    auto sample = [](const char* time) {
+        string json = R"({"w":32,"h":32,"ip":0,"op":100,"fr":100,
+            "layers":[{"ty":0,"ip":0,"op":100,"refId":"pre","w":32,"h":32,"ks":{"o":{"k":100}},"tm":{"k":)";
+        json += time;
+        json += R"(}}],"assets":[{"id":"pre","layers":[
+            {"ty":1,"ip":58,"op":100,"ks":{"o":{"k":100}},"sw":32,"sh":32,"sc":"#ffffff"}]}]})";
+        return renderLottie(json.c_str())[16 * 32 + 16];
+    };
+    REQUIRE(sample("0.57999999") == 0);
+    REQUIRE(sample("0.58") == 0xffffffff);
+    REQUIRE(sample("0.58000001") == 0xffffffff);
+    REQUIRE(Initializer::term() == Result::Success);
+}
+
+TEST_CASE("Lottie fractional layer boundaries preserve the last visible frame", "[tvgLottie]")
+{
+    REQUIRE(Initializer::init() == Result::Success);
+    auto pixels = renderLottie(R"({
+        "w":32,"h":32,"ip":0,"op":3,"fr":30,
+        "layers":[
+            {"ty":1,"ip":1.00000001,"op":3,"ks":{"o":{"k":100}},"sw":32,"sh":32,"sc":"#ff0000"},
+            {"ty":1,"ip":0,"op":1.00000001,"ks":{"o":{"k":100}},"sw":32,"sh":32,"sc":"#00ff00"}
+        ]})",
+                               1.0f);
+    REQUIRE(pixels[16 * 32 + 16] == 0xff00ff00);
+    REQUIRE(Initializer::term() == Result::Success);
+}
+#endif
+
 TEST_CASE("Lottie Coverages", "[tvgLottie]")
 {
     REQUIRE(Initializer::init() == Result::Success);

@@ -605,8 +605,18 @@ void LottieGroup::prepare()
 
 float LottieRootLayer::remap(LottieComposition* comp, float frameNo, LottieExpressions* exp)
 {
-    if (timeRemap.frames || timeRemap.value >= 0.0f) return comp->frameAtTime(timeRemap(frameNo, exp));
-    return (frameNo - startFrame) / timeStretch;
+    // Compare in the input domain so a round trip through frame units cannot
+    // move an exact boundary (e.g. 0.58 seconds at 100 fps) to the preceding frame.
+    if (timeRemap.frames || timeRemap.value >= 0.0) {
+        auto seconds = std::max(0.0, timeRemap(frameNo, exp));
+        auto rate = static_cast<double>(comp->frameRate);
+        auto frame = static_cast<float>(seconds * rate);
+        return static_cast<double>(frame) / rate > seconds ? nextafterf(frame, -INFINITY) : frame;
+    }
+
+    auto local = (static_cast<double>(frameNo) - startFrame) / static_cast<double>(timeStretch);
+    auto frame = static_cast<float>(local);
+    return static_cast<double>(frame) > local ? nextafterf(frame, -INFINITY) : frame;
 }
 
 LottieLayer* LottieRootLayer::layerById(unsigned long id)

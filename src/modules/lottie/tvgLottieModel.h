@@ -1101,13 +1101,13 @@ struct LottieGroup : LottieObject, LottieRenderPooler<tvg::Shape>
 
 struct LottieRootLayer : LottieGroup
 {
-    LottieFloat timeRemap = -1.0f;
+    LottieTime timeRemap = -1.0;
 
     float timeStretch = 1.0f;
     float w = 0.0f, h = 0.0f;
     float inPoint = 0.0f;   // frame when the layer becomes visible
     float outPoint = 0.0f;  // frame when the layer becomes invisible
-    float startFrame = 0.0f;
+    double startFrame = 0.0;
 
     bool effect = false;  // true if any effect is activated in its tree
 
