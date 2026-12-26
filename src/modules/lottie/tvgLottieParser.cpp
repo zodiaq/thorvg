@@ -1370,7 +1370,8 @@ LottieMask* LottieParser::parseMask()
     auto closed = false;
     enterObject();
     while (auto key = nextObjectKey()) {
-        if (KEY_AS("inv")) mask->inverse = getBool();
+        if (KEY_AS("nm")) mask->id = djb2Encode(getString());
+        else if (KEY_AS("inv")) mask->inverse = getBool();
         else if (KEY_AS("mode")) mask->method = getMaskMethod(mask->inverse);
         else if (KEY_AS("cl")) {
             closed = getBool();

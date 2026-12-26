@@ -298,12 +298,14 @@ struct RenderPath
         cmds.push(PathCommand::CubicTo);
     }
 
-    Point point(float progress, Point* tangent = nullptr)
+    Point point(float progress, Point* tangent = nullptr, const Point* reference = nullptr)
     {
+        if (pts.empty()) return {};
         if (progress <= 0.0f) return pts.first();
         else if (progress >= 1.0f) return pts.last();
 
-        auto pleng = tvg::length(cmds.data, cmds.count, pts.data, pts.count) * progress;
+        if (!reference) reference = pts.data;
+        auto pleng = tvg::length(cmds.data, cmds.count, reference, pts.count) * progress;
         auto cleng = 0.0f;
         auto p = pts.data;
         auto c = cmds.data;
@@ -325,9 +327,11 @@ struct RenderPath
                 }
                 case PathCommand::CubicTo: {
                     Bezier bz = {curr, *p, *(p + 1), *(p + 2)};
-                    auto segLen = bz.length();
+                    auto ref = reference + (p - pts.data);
+                    Bezier measure = {ref[-1], ref[0], ref[1], ref[2]};
+                    auto segLen = measure.length();
                     if (segLen > 0.0f && cleng + segLen >= pleng) {
-                        auto t = bz.at(pleng - cleng, segLen);
+                        auto t = measure.at(pleng - cleng, segLen);
                         if (tangent) *tangent = bz.tangent(t);
                         return bz.at(t);
                     }
