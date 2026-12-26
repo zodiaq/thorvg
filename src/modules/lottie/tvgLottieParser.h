@@ -48,9 +48,12 @@ public:
     LottieComposition* comp = nullptr;
     const char* dirName = nullptr;       //base resource directory
     char* slots = nullptr;
+    bool legacyColors = false;
     bool expressions = false;            //support expressions?
 
 private:
+    bool byteColor = false;
+    void parseSolidColor(LottieSolid* solid);
     RGB32 getColor(const char *str);
     FillRule getFillRule();
     MaskMethod getMaskMethod(bool inversed);

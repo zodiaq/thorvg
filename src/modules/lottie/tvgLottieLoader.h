@@ -103,6 +103,7 @@ private:
 
     Key key;
     char* dirName = nullptr;  // base resource directory
+    bool legacyColors = false;
     bool build = true;        // require building the lottie scene
 
     bool ready();

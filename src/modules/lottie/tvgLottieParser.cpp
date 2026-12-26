@@ -143,7 +143,8 @@ bool LottieParser::getValue(TextDocument& doc)
 bool LottieParser::getValue(PathSet& path)
 {
     Array<Point> outs, ins, pts;
-    bool closed = false;
+    auto closed = false;
+    auto inheritClose = true;
 
     /* The shape object could be wrapped by a array
        if its part of the keyframe object */
@@ -155,8 +156,10 @@ bool LottieParser::getValue(PathSet& path)
         if (KEY_AS("i")) getValue(ins);
         else if (KEY_AS("o")) getValue(outs);
         else if (KEY_AS("v")) getValue(pts);
-        else if (KEY_AS("c")) closed = getBool();
-        else skip();
+        else if (KEY_AS("c")) {
+            closed = getBool();
+            inheritClose = false;
+        } else skip();
     }
 
     //exit properly from the array
@@ -180,8 +183,7 @@ bool LottieParser::getValue(PathSet& path)
     swap.cmds.data = path.cmds;
     swap.cmds.reserved = path.cmdsCnt;
 
-    size_t extra = closed ? 3 : 0;
-    swap.pts.reserve(pts.count * 3 + 1 + extra);
+    swap.pts.reserve(pts.count * 3 + 1);
     swap.cmds.reserve(pts.count + 2);
 
     swap.moveTo(*pt);
@@ -190,15 +192,18 @@ bool LottieParser::getValue(PathSet& path)
         swap.cubicTo(*(pt - 1) + *(out - 1), *pt + *in, *pt);
     }
 
-    if (closed) {
+    // Legacy shapes and masks can specify closure after the path data.
+    // Keep the closing cubic outside the active range until the parent is read.
+    path.pendingClose = inheritClose;
+    if (closed || inheritClose) {
         swap.cubicTo(pts.last() + outs.last(), pts.first() + ins.first(), pts.first());
         swap.close();
     }
 
     path.pts = swap.pts.data;
     path.cmds = swap.cmds.data;
-    path.ptsCnt = swap.pts.count;
-    path.cmdsCnt = swap.cmds.count;
+    path.ptsCnt = swap.pts.count - (inheritClose ? 3 : 0);
+    path.cmdsCnt = swap.cmds.count - (inheritClose ? 2 : 0);
 
     swap.dismiss();
 
@@ -325,13 +330,16 @@ bool LottieParser::getValue(RGB32& color)
         if (!nextArrayValue()) return false;
     }
 
-    color.r = remap255<int32_t>(getFloat());
-    color.g = remap255<int32_t>(getFloat());
-    color.b = remap255<int32_t>(getFloat());
+    auto r = getFloat();
+    auto g = getFloat();
+    auto b = getFloat();
 
-    while (nextArrayValue()) getFloat(); //drop
-
-    //TODO: color filter?
+    while (nextArrayValue())
+        getFloat();
+    auto scale = byteColor ? 1.0f : 255.0f;
+    color.r = nearbyintf(tvg::clamp(r * scale, 0.0f, 255.0f));
+    color.g = nearbyintf(tvg::clamp(g * scale, 0.0f, 255.0f));
+    color.b = nearbyintf(tvg::clamp(b * scale, 0.0f, 255.0f));
 
     return true;
 }
@@ -585,6 +593,12 @@ LottieTransform* LottieParser::parseTransform(bool ddd)
     return transform;
 }
 
+void LottieParser::parseSolidColor(LottieSolid* solid)
+{
+    byteColor = legacyColors;
+    parseProperty(solid->color, solid);
+    byteColor = false;
+}
 
 LottieSolidFill* LottieParser::parseSolidFill()
 {
@@ -594,7 +608,7 @@ LottieSolidFill* LottieParser::parseSolidFill()
 
     while (auto key = nextObjectKey()) {
         if (parseCommon(fill, key)) continue;
-        else if (KEY_AS("c")) parseProperty(fill->color, fill);
+        else if (KEY_AS("c")) parseSolidColor(fill);
         else if (KEY_AS("o")) parseProperty(fill->opacity, fill);
         else if (KEY_AS("fillEnabled")) fill->hidden |= !getBool();
         else if (KEY_AS("r")) fill->rule = (getInt() == 1) ? FillRule::NonZero : FillRule::EvenOdd;
@@ -629,7 +643,7 @@ LottieSolidStroke* LottieParser::parseSolidStroke()
 
     while (auto key = nextObjectKey()) {
         if (parseCommon(stroke, key)) continue;
-        else if (KEY_AS("c")) parseProperty(stroke->color, stroke);
+        else if (KEY_AS("c")) parseSolidColor(stroke);
         else if (KEY_AS("o")) parseProperty(stroke->opacity, stroke);
         else if (KEY_AS("w")) parseProperty(stroke->width, stroke);
         else if (KEY_AS("lc")) stroke->cap = (StrokeCap) (getInt() - 1);
@@ -660,17 +674,35 @@ void LottieParser::getPathSet(LottiePath* obj, LottiePathSet& path)
     }
 }
 
+static void _closeLegacyPath(LottiePathSet& path)
+{
+    auto close = [](PathSet& value) {
+        if (!value.pendingClose) return;
+        value.ptsCnt += 3;
+        value.cmdsCnt += 2;
+        value.pendingClose = false;
+    };
+
+    if (path.frames) {
+        for (auto& frame : *path.frames)
+            close(frame.value);
+    } else close(path.value);
+}
 
 LottiePath* LottieParser::parsePath()
 {
     auto path = new LottiePath;
+    context.parent = path;
+    auto closed = false;
 
     while (auto key = nextObjectKey()) {
         if (parseCommon(path, key)) continue;
+        else if (KEY_AS("closed")) closed = getBool();
         else if (KEY_AS("ks")) getPathSet(path, path->pathset);
         else if (parseDirection(path, key)) continue;
         else skip();
     }
+    if (closed) _closeLegacyPath(path->pathset);
     return path;
 }
 
@@ -1322,15 +1354,25 @@ void LottieParser::getLayerSize(float& val)
 LottieMask* LottieParser::parseMask()
 {
     auto mask = new LottieMask;
+    context.parent = context.layer;
+    auto legacy = false;
+    auto closed = false;
     enterObject();
     while (auto key = nextObjectKey()) {
         if (KEY_AS("inv")) mask->inverse = getBool();
         else if (KEY_AS("mode")) mask->method = getMaskMethod(mask->inverse);
-        else if (KEY_AS("pt")) getPathSet(nullptr, mask->pathset);
+        else if (KEY_AS("cl")) {
+            closed = getBool();
+            legacy = true;
+        } else if (KEY_AS("pt")) getPathSet(nullptr, mask->pathset);
         else if (KEY_AS("o")) parseProperty(mask->opacity);
         else if (KEY_AS("x")) parseProperty(mask->expand);
         else skip();
     }
+    if (closed) _closeLegacyPath(mask->pathset);
+    // The SVG renderer ignores open masks and paints legacy "f" paths in white.
+    if (legacy && !closed) mask->method = MaskMethod::None;
+    else if (legacy && mask->method == MaskMethod::Difference && !mask->inverse) mask->method = MaskMethod::Add;
     return mask;
 }
 

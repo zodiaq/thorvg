@@ -36,6 +36,89 @@ using namespace std;
 
 #ifdef THORVG_LOTTIE_LOADER_SUPPORT
 
+#ifdef THORVG_CPU_ENGINE_SUPPORT
+static vector<uint32_t> renderLottie(const char* json, float frame = 0.0f, const char* resourcePath = nullptr)
+{
+    vector<uint32_t> buffer(32 * 32);
+    auto animation = unique_ptr<Animation>(Animation::gen());
+    auto canvas = unique_ptr<SwCanvas>(SwCanvas::gen());
+    REQUIRE(canvas->target(buffer.data(), 32, 32, 32, ColorSpace::ARGB8888) == Result::Success);
+    REQUIRE(animation->picture()->load(json, strlen(json), "lottie", resourcePath, true) == Result::Success);
+    REQUIRE(canvas->add(animation->picture()) == Result::Success);
+    if (frame > 0.0f) REQUIRE(animation->frame(frame) == Result::Success);
+    REQUIRE(canvas->update() == Result::Success);
+    REQUIRE(canvas->draw(true) == Result::Success);
+    REQUIRE(canvas->sync() == Result::Success);
+    return buffer;
+}
+
+TEST_CASE("Lottie legacy byte colors and closing cubic", "[tvgLottie]")
+{
+    REQUIRE(Initializer::init() == Result::Success);
+    auto pixels = renderLottie(R"({
+        "v":"4.0.0","w":32,"h":32,"ip":0,"op":2,"fr":30,
+        "layers":[{"ty":4,"ip":0,"op":2,"ks":{"o":{"k":100}},"shapes":[
+            {"ty":"sh","closed":true,"ks":{"k":{"v":[[4,16],[28,16]],"i":[[0,16],[0,0]],"o":[[0,0],[0,16]]}}},
+            {"ty":"fl","c":{"k":[25,80,160,255]},"o":{"k":100}}
+        ]}]})");
+    REQUIRE(pixels[20 * 32 + 16] == 0xff1950a0);
+    REQUIRE(pixels[10 * 32 + 16] == 0);
+    REQUIRE(Initializer::term() == Result::Success);
+}
+
+TEST_CASE("Lottie shape color encoding follows the exporter version", "[tvgLottie]")
+{
+    REQUIRE(Initializer::init() == Result::Success);
+    auto sample = [](const char* rgba, const char* version) {
+        string json = R"({"w":32,"h":32,"ip":0,"op":2,"fr":30,
+            "layers":[{"ty":4,"ip":0,"op":2,"ks":{"o":{"k":100}},"shapes":[
+                {"ty":"rc","p":{"k":[16,16]},"s":{"k":[32,32]},"r":{"k":0}},
+                {"ty":"fl","c":{"k":)";
+        json += rgba;
+        json += R"(},"o":{"k":100}}]}],"v":")";
+        json += version;
+        json += R"("})";
+        return renderLottie(json.c_str())[16 * 32 + 16];
+    };
+    REQUIRE(sample("[25,80,160,128]", "4.0.0") == 0xff1950a0);
+    REQUIRE(sample("[1,0,0,1]", "4.1.8") == 0xff010000);
+    REQUIRE(sample("[1,0,0,1]", "4.1.9") == 0xffff0000);
+    REQUIRE(Initializer::term() == Result::Success);
+}
+
+TEST_CASE("Lottie legacy path closure is independent of key order", "[tvgLottie]")
+{
+    REQUIRE(Initializer::init() == Result::Success);
+    auto pixels = renderLottie(R"({
+        "w":32,"h":32,"ip":0,"op":2,"fr":30,
+        "layers":[{"ty":4,"ip":0,"op":2,"ks":{"o":{"k":100}},"shapes":[
+            {"ty":"sh","ks":{"k":{"v":[[4,16],[28,16]],"i":[[0,16],[0,0]],"o":[[0,0],[0,16]]}},"closed":true},
+            {"ty":"sh","ks":{"k":{"c":false,"v":[[4,16],[28,16]],"i":[[0,-16],[0,0]],"o":[[0,0],[0,-16]]}},"closed":true},
+            {"ty":"fl","c":{"k":[1,0,0,1]},"o":{"k":100}}
+        ]}]})");
+    REQUIRE(pixels[20 * 32 + 16] == 0xffff0000);
+    REQUIRE(pixels[10 * 32 + 16] == 0);
+    REQUIRE(Initializer::term() == Result::Success);
+}
+
+TEST_CASE("Lottie legacy mask closure applies to animated paths", "[tvgLottie]")
+{
+    REQUIRE(Initializer::init() == Result::Success);
+    auto pixels = renderLottie(R"({
+        "v":"4.0.0","w":32,"h":32,"ip":0,"op":3,"fr":30,
+        "layers":[{"ty":1,"ip":0,"op":3,"ks":{"o":{"k":100}},"sw":32,"sh":32,"sc":"#ffffff",
+        "masksProperties":[{"mode":"a","pt":{"k":[
+            {"t":0,"s":[{"v":[[4,16],[28,16]],"i":[[0,16],[0,0]],"o":[[0,0],[0,16]]}],
+             "e":[{"v":[[4,16],[28,16]],"i":[[0,-16],[0,0]],"o":[[0,0],[0,-16]]}]},
+            {"t":1}
+        ]},"cl":true,"o":{"k":100}}]}]})",
+                               1.0f);
+    REQUIRE(pixels[10 * 32 + 16] == 0xffffffff);
+    REQUIRE(pixels[20 * 32 + 16] == 0);
+    REQUIRE(Initializer::term() == Result::Success);
+}
+#endif
+
 TEST_CASE("Lottie Coverages", "[tvgLottie]")
 {
     REQUIRE(Initializer::init() == Result::Success);
