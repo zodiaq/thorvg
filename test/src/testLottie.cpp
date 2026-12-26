@@ -204,6 +204,72 @@ TEST_CASE("Lottie cyclic slider reads its base value", "[tvgLottie]")
     REQUIRE(pixels[10 * 32 + 18] == 0xffff0000);
     REQUIRE(Initializer::term() == Result::Success);
 }
+
+TEST_CASE("Lottie layer control resolves an expression-driven target", "[tvgLottie]")
+{
+    REQUIRE(Initializer::init() == Result::Success);
+    auto pixels = renderLottie(R"json({
+        "w":32,"h":32,"ip":0,"op":2,"fr":30,
+        "layers":[
+            {"ty":4,"ind":7,"ip":0,"op":2,"ks":{"p":{"k":[0,0],"x":"var $bm_rt=[12,8];"},"o":{"k":100}},"shapes":[]},
+            {"ty":1,"ind":2,"ip":0,"op":2,"sw":4,"sh":4,"sc":"#ff0000",
+             "ef":[{"ty":5,"nm":"Trace","ef":[{"ty":10,"nm":"Target","v":{"k":7}}]}],
+             "ks":{"o":{"k":100},"p":{"k":[0,0],"x":"var $bm_rt=thisLayer.effect('Trace')('Target').toComp([4,8]);"}}}
+        ]
+    })json");
+    REQUIRE(pixels[18 * 32 + 18] == 0xffff0000);
+    REQUIRE(Initializer::term() == Result::Success);
+}
+
+TEST_CASE("Lottie samples distances on the evaluated path", "[tvgLottie]")
+{
+    REQUIRE(Initializer::init() == Result::Success);
+    auto pixels = renderLottie(R"json({
+        "w":32,"h":32,"ip":0,"op":2,"fr":1,"layers":[
+            {"ty":1,"ip":0,"op":2,"sw":4,"sh":4,"sc":"#ff0000","ks":{"o":{"k":100},
+             "p":{"k":[0,0],"x":"var p=thisComp.layer('bar')('ADBE Root Vectors Group')(1)('ADBE Vector Shape');var $bm_rt=p.pointOnPath(0.5);"}}},
+            {"ty":4,"nm":"bar","ip":0,"op":2,"ks":{"o":{"k":100}},"shapes":[
+                {"ty":"sh","ks":{"k":{"v":[[0,8],[3,8],[24,8]],"i":[[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0]],"c":false},
+                 "x":"var $bm_rt=createPath([[0,8],[12,8],[24,8]],[],[],false);"}}]}]})json");
+    REQUIRE(pixels[10 * 32 + 14] == 0xffff0000);
+    REQUIRE(pixels[10 * 32 + 19] == 0);
+    REQUIRE(Initializer::term() == Result::Success);
+}
+
+TEST_CASE("Lottie expression rebuilds a path from its vertices", "[tvgLottie]")
+{
+    REQUIRE(Initializer::init() == Result::Success);
+    auto pixels = renderLottie(R"json({
+        "w":32,"h":32,"ip":0,"op":2,"fr":30,
+        "layers":[{"ty":4,"ip":0,"op":2,"ks":{"o":{"k":100}},"shapes":[
+            {"ty":"sh","ks":{"k":{"c":true,"v":[[0,0],[8,0],[8,8],[0,8]],"i":[[0,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[0,0]]},
+             "x":"var p=thisProperty.points(); for(var i=0;i<p.length;++i)p[i][0]+=16; var $bm_rt=createPath(p,thisProperty.inTangents(),thisProperty.outTangents(),thisProperty.isClosed());"}},
+            {"ty":"fl","c":{"k":[1,0,0,1]},"o":{"k":100}}
+        ]}]})json");
+    REQUIRE(pixels[4 * 32 + 4] == 0);
+    REQUIRE(pixels[4 * 32 + 20] == 0xffff0000);
+    REQUIRE(Initializer::term() == Result::Success);
+}
+
+TEST_CASE("Lottie expression samples a path before a dynamic trim", "[tvgLottie]")
+{
+    REQUIRE(Initializer::init() == Result::Success);
+    auto pixels = renderLottie(R"json({
+        "w":32,"h":32,"ip":0,"op":2,"fr":30,
+        "layers":[
+            {"ty":1,"ind":1,"ip":0,"op":2,"sw":4,"sh":4,"sc":"#ff0000","ks":{"o":{"k":100},
+             "p":{"k":[0,0],"x":"var path=thisComp.layer('bar')('ADBE Root Vectors Group')(1)('ADBE Vector Shape');var $bm_rt=path.pointOnPath(0.5);"}}},
+            {"ty":4,"ind":2,"nm":"bar","ip":0,"op":2,"ks":{"o":{"k":100}},"shapes":[
+                {"ty":"sh","ks":{"k":{"c":false,"v":[[0,16],[32,16]],"i":[[0,0],[0,0]],"o":[[0,0],[0,0]]}}},
+                {"ty":"tm","s":{"k":0,"x":"var $bm_rt=50;"},"e":{"k":100},"o":{"k":0},"m":1},
+                {"ty":"st","c":{"k":[1,0,0,1]},"w":{"k":4},"o":{"k":0}}
+            ]}
+        ]
+    })json");
+    REQUIRE(pixels[18 * 32 + 18] == 0xffff0000);
+    REQUIRE(pixels[2 * 32 + 2] == 0);
+    REQUIRE(Initializer::term() == Result::Success);
+}
 #endif
 
 TEST_CASE("Lottie Coverages", "[tvgLottie]")
