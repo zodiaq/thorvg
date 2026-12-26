@@ -481,6 +481,75 @@ TEST_CASE("Lottie Embedded Fonts Share", "[tvgLottie]")
 }
 
 #ifdef THORVG_LOTTIE_EXPRESSIONS_SUPPORT
+#ifdef THORVG_CPU_ENGINE_SUPPORT
+TEST_CASE("Lottie expression reevaluates local bindings on seek", "[tvgLottie]")
+{
+    REQUIRE(Initializer::init(0) == Result::Success);
+    {
+        const char json[] = R"({"w":8,"h":1,"ip":0,"op":10,"fr":1,"layers":[
+            {"ty":1,"ip":0,"op":10,"sw":1,"sh":1,"sc":"#ff0000",
+             "ks":{"o":{"k":100},"p":{"k":[0,0],"x":"let x = time; var $bm_rt = [x, 0];"}}}
+        ]})";
+        uint32_t pixels[8] = {};
+        auto canvas = SwCanvas::gen();
+        REQUIRE(canvas->target(pixels, 8, 8, 1, ColorSpace::ARGB8888) == Result::Success);
+        auto anim = Animation::gen();
+        REQUIRE(anim->picture()->load(json, sizeof(json) - 1, "lottie", nullptr, true) == Result::Success);
+        REQUIRE(canvas->add(anim->picture()) == Result::Success);
+        for (int frame : {2, 6, 2}) {
+            REQUIRE(anim->frame(frame) == Result::Success);
+            REQUIRE(canvas->update() == Result::Success);
+            REQUIRE(canvas->draw(true) == Result::Success);
+            REQUIRE(canvas->sync() == Result::Success);
+            for (int x = 0; x < 8; ++x) {
+                REQUIRE(pixels[x] == (x == frame ? 0xffff0000u : 0u));
+            }
+        }
+        delete (canvas);
+        delete (anim);
+    }
+    REQUIRE(Initializer::term() == Result::Success);
+}
+
+TEST_CASE("Lottie expression collisions preserve each layer's position", "[tvgLottie]")
+{
+    REQUIRE(Initializer::init(0) == Result::Success);
+    {
+        // More distinct expressions than cache entries. Large sources also
+        // exercise eviction while the interpreter reclaims heap space.
+        for (size_t padding : {0u, 18000u}) {
+            string json = R"({"w":80,"h":2,"ip":0,"op":4,"fr":1,"layers":[)";
+            for (int i = 0; i < 80; ++i) {
+                if (i) json += ',';
+                json += R"({"ty":1,"ip":0,"op":4,"sw":1,"sh":1,"sc":"#ff0000","ks":{"o":{"k":100},"p":{"k":[0,0],"x":"var $bm_rt=[)";
+                json += to_string(i) + ",time%2];";
+                json.append(padding, ' ');
+                json += R"("}}})";
+            }
+            json += "]}";
+
+            uint32_t pixels[160] = {};
+            auto canvas = unique_ptr<SwCanvas>(SwCanvas::gen());
+            auto anim = unique_ptr<Animation>(Animation::gen());
+            REQUIRE(canvas->target(pixels, 80, 80, 2, ColorSpace::ARGB8888) == Result::Success);
+            REQUIRE(anim->picture()->load(json.data(), json.size(), "lottie", nullptr, true) == Result::Success);
+            REQUIRE(canvas->add(anim->picture()) == Result::Success);
+            for (int frame : {1, 2, 3}) {
+                REQUIRE(anim->frame(frame) == Result::Success);
+                REQUIRE(canvas->update() == Result::Success);
+                REQUIRE(canvas->draw(true) == Result::Success);
+                REQUIRE(canvas->sync() == Result::Success);
+                for (int i = 0; i < 160; ++i) {
+                    REQUIRE(pixels[i] == (i / 80 == frame % 2 ? 0xffff0000u : 0u));
+                }
+            }
+        }
+    }
+    REQUIRE(Initializer::term() == Result::Success);
+}
+
+#endif
+
 TEST_CASE("Lottie Expressions Thread Reuse", "[tvgLottie]")
 {
     REQUIRE(Initializer::init(0) == Result::Success);

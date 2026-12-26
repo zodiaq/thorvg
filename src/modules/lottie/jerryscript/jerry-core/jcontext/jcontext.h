@@ -115,6 +115,7 @@ struct jerry_context_t
 #endif /* !JERRY_SYSTEM_ALLOCATOR */
 #endif /* JERRY_EXTERNAL_CONTEXT */
 
+  struct ecma_eval_cache_entry_t* eval_cache[16]; /**< compiled host expressions */
   ecma_global_object_t *global_object_p; /**< current global object */
   jmem_heap_free_t *jmem_heap_list_skip_p; /**< improves deallocation performance */
   jmem_pools_chunk_t *jmem_free_8_byte_chunk_p; /**< list of free eight byte pool chunks */

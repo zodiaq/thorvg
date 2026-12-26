@@ -125,6 +125,7 @@ jerry_cleanup (void)
   }
 
   ecma_free_all_enqueued_jobs ();
+  ecma_eval_cache_clear();
   ecma_finalize ();
   jerry_api_disable ();
 
