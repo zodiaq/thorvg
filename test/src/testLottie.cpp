@@ -144,6 +144,29 @@ TEST_CASE("Lottie fractional layer boundaries preserve the last visible frame", 
     REQUIRE(Initializer::term() == Result::Success);
 }
 
+TEST_CASE("Lottie text selector scales a glyph about its center", "[tvgLottie]")
+{
+    REQUIRE(Initializer::init() == Result::Success);
+    auto pixels = renderLottie(R"json({
+        "w":32,"h":32,"ip":0,"op":2,"fr":30,
+        "fonts":{"list":[{"fName":"Box","fFamily":"Box","fStyle":"Regular","ascent":100}]},
+        "chars":[{"ch":"X","style":"Regular","w":100,"fFamily":"Box","data":{"shapes":[
+            {"ty":"gr","it":[{"ty":"sh","ks":{"k":{"c":true,"v":[[0,0],[100,0],[100,-100],[0,-100]],
+            "i":[[0,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[0,0]]}}}]}
+        ]}}],
+        "layers":[{"ty":5,"ip":0,"op":2,"ks":{"o":{"k":100},"p":{"k":[4,24]}},"t":{
+            "d":{"k":[{"s":{"s":20,"f":"Box","t":"X","j":0,"lh":20,"fc":[1,0,0]},"t":0}]},
+            "m":{"g":1,"a":{"k":[0,0]}},
+            "a":[{"s":{"t":0,"a":{"k":100},"b":1,"sh":1,"s":{"k":0},"e":{"k":100},"r":1},"a":{"s":{"k":[50,50,100]}}}]
+        }}]
+    })json");
+    // A 20px glyph at x=4 shrinks to [9, 19) when scaled about x=14.
+    REQUIRE(pixels[18 * 32 + 6] == 0);
+    REQUIRE(pixels[18 * 32 + 16] == 0xffff0000);
+    REQUIRE(pixels[18 * 32 + 21] == 0);
+    REQUIRE(Initializer::term() == Result::Success);
+}
+
 #endif
 
 TEST_CASE("Lottie Coverages", "[tvgLottie]")

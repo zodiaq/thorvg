@@ -1134,7 +1134,7 @@ Shape* LottieBuilder::textShape(LottieText* text, float frameNo, const TextDocum
 }
 
 
-bool LottieBuilder::updateTextRange(LottieText* text, float frameNo, Shape* shape, const TextDocument& doc, RenderText& ctx)
+bool LottieBuilder::updateTextRange(LottieText* text, float frameNo, Shape* shape, const TextDocument& doc, RenderText& ctx, float width)
 {
     if (text->ranges.empty()) return false;
 
@@ -1150,11 +1150,15 @@ bool LottieBuilder::updateTextRange(LottieText* text, float frameNo, Shape* shap
     for (auto range : text->ranges) {
         auto basedIdx = ctx.idx;
 
-        if (range->based == LottieTextRange::Based::CharsExcludingSpaces) basedIdx = ctx.idx - ctx.space;
-        else if (range->based == LottieTextRange::Based::Words) basedIdx = ctx.line + ctx.space;
+        auto count = ctx.nChars;
+        if (range->based == LottieTextRange::Based::CharsExcludingSpaces) {
+            basedIdx -= ctx.space;
+            count -= ctx.nSpaces;
+            if (!count) continue;
+        } else if (range->based == LottieTextRange::Based::Words) basedIdx = ctx.line + ctx.space;
         else if (range->based == LottieTextRange::Based::Lines) basedIdx = ctx.line;
 
-        auto f = range->factor(frameNo, float(ctx.nChars), (float)basedIdx);
+        auto f = range->factor(frameNo, float(count), (float)basedIdx);
         if (tvg::zero(f)) continue;
 
         needGroup = true;
@@ -1165,7 +1169,7 @@ bool LottieBuilder::updateTextRange(LottieText* text, float frameNo, Shape* shap
         rotation += f * range->style.rotation(frameNo, tween, exps);
 
         //fill & opacity
-        opacity = (uint8_t)(opacity - f * (opacity - range->style.opacity(frameNo, tween, exps)));
+        if (range->style.flags.opacity) opacity = (uint8_t)(opacity + f * (f * range->style.opacity(frameNo, tween, exps) - opacity));
         shape->opacity(opacity);
 
         range->color(frameNo, color, strokeColor, f, tween, exps);
@@ -1183,6 +1187,26 @@ bool LottieBuilder::updateTextRange(LottieText* text, float frameNo, Shape* shap
         auto spacing = f * range->style.lineSpace(frameNo, tween, exps);
         if (spacing > ctx.lineSpace) ctx.lineSpace = spacing;
     }
+    auto group = text->alignOp.group;
+    if (needGroup && (group == LottieText::AlignOption::Chars || group == LottieText::AlignOption::Line)) {
+        //Alignment is relative to half the group width and the text cap height.
+        auto align = text->alignOp.anchor(frameNo, tween, exps);
+        if (group == LottieText::AlignOption::Line) width = ctx.lineWidth;
+        Point pivot = {width * (0.5f + align.x * 0.005f), align.y * 1.2f * 0.714f};
+        if (group == LottieText::AlignOption::Line) pivot.x -= ctx.cursor.x;
+        Matrix m;
+        tvg::identity(&m);
+        translate(&m, ctx.cursor + translation / ctx.scale + pivot);
+        rotate(&m, rotation);
+        scaleR(&m, scaling * ctx.capScale);
+        translateR(&m, -pivot);
+        shape->transform(m);
+        tvg::identity(&m);
+        ctx.lineScene->transform(m);
+        ctx.lineScene->add(shape);
+        return true;
+    }
+
     // Apply line group transformation just once
     if (ctx.lineScene->paints().empty() && needGroup) {
         tvg::identity(&transform);
@@ -1260,15 +1284,15 @@ static LottieGlyph* _searchGlyph(const LottieFont* font, const char* p, const Te
     return nullptr;
 }
 
-static float _nextWordWidth(const LottieText* text, const TextDocument& doc, const char* p)
+static float _textWidth(const LottieText* text, const TextDocument& doc, const char* p, bool word)
 {
     float w = 0.0f;
     // accumulate width until space, carriage return (13), or end-of-text (3)
-    while (*p && *p != ' ' && (unsigned char)*p != 13 && (unsigned char)*p != 3) {
+    while (*p && (!word || *p != ' ') && (unsigned char)*p != 13 && (unsigned char)*p != 3) {
         float capScale;
         auto glyph = _searchGlyph(text->font, p, doc, capScale);
         if (glyph) {
-            w += (glyph->width + doc.tracking) * capScale;
+            w += (glyph->width + (word ? doc.tracking : 0.0f)) * capScale;
             p += glyph->len;
         } else ++p;
     }
@@ -1321,12 +1345,15 @@ void LottieBuilder::updateLocalFont(LottieLayer* layer, float frameNo, LottieTex
         }
         /* all lowercase letters are converted to uppercase in the "t" text field, making the "ca" value irrelevant, thus AllCaps is nothing to do.
            So only convert lowercase letters to uppercase (for 'SmallCaps' an extra scaling factor applied) */
+        if (ctx.cursor.x == 0.0f && !text->ranges.empty() && text->alignOp.group == LottieText::AlignOption::Line) {
+            ctx.lineWidth = _textWidth(text, doc, ctx.p, false);
+        }
         auto glyph = _searchGlyph(text->font, ctx.p, doc, ctx.capScale);
         auto advance = glyph ? (glyph->width + doc.tracking) * ctx.capScale : 0.0f;
 
         if (*ctx.p == ' ') {
             // if next word overflows the box, break at this space
-            if (doc.bbox.size.x > 0.0f && (ctx.cursor.x + advance + _nextWordWidth(text, doc, ctx.p + 1)) * ctx.scale >= doc.bbox.size.x) {
+            if (doc.bbox.size.x > 0.0f && (ctx.cursor.x + advance + _textWidth(text, doc, ctx.p + 1, true)) * ctx.scale >= doc.bbox.size.x) {
                 ++ctx.p;
                 lineWrapped = true;
                 continue;
@@ -1352,7 +1379,7 @@ void LottieBuilder::updateLocalFont(LottieLayer* layer, float frameNo, LottieTex
                 ctx.lineScene->translate(ctx.cursor.x, ctx.cursor.y);
             }
             auto shape = textShape(text, frameNo, doc, glyph, ctx);
-            if (!updateTextRange(text, frameNo, shape, doc, ctx)) _commit(glyph, shape, ctx);
+            if (!updateTextRange(text, frameNo, shape, doc, ctx, glyph->width)) _commit(glyph, shape, ctx);
             ctx.cursor.x += advance;
             ctx.p += glyph->len;
             ctx.idx += glyph->len;
