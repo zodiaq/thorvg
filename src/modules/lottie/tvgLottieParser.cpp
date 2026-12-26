@@ -1363,7 +1363,10 @@ bool LottieParser::parseEffect(LottieEffect* effect, void(LottieParser::*func)(L
                     enterObject();
                     while (auto key = nextObjectKey()) {
                         if (KEY_AS("k")) (this->*func)(effect, idx++);
-                        else skip();
+                        else if (expressions && property && property->property->type == LottieProperty::Type::Float && KEY_AS("x") && peekType() == kStringType) {
+                            getExpression(getStringCopy(), comp, context.layer, context.layer, property->property);
+                            property->property->exp->effect = static_cast<LottieFxCustom*>(effect);
+                        } else skip();
                     }
                 } else (this->*func)(effect, idx++);
             }

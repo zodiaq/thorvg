@@ -176,6 +176,7 @@ private:
     void init(Context& context);
     void clear(Context& context);
 
+    jerry_value_t run(float frameNo, LottieExpression* exp);
     jerry_value_t evaluate(float frameNo, LottieExpression* exp);
     jerry_value_t buildGlobal(Context& context);
 
