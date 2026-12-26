@@ -43,6 +43,7 @@ struct PathSet
     PathCommand* cmds = nullptr;
     uint16_t ptsCnt = 0;
     uint16_t cmdsCnt = 0;
+    bool pendingClose = false;
 
     void convert(RenderPath& to)
     {

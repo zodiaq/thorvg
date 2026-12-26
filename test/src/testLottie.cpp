@@ -36,6 +36,69 @@ using namespace std;
 
 #ifdef THORVG_LOTTIE_LOADER_SUPPORT
 
+#ifdef THORVG_CPU_ENGINE_SUPPORT
+static vector<uint32_t> renderLottie(const char* json, float frame = 0.0f)
+{
+    vector<uint32_t> buffer(32 * 32);
+    auto animation = unique_ptr<Animation>(Animation::gen());
+    auto canvas = unique_ptr<SwCanvas>(SwCanvas::gen());
+    REQUIRE(canvas->target(buffer.data(), 32, 32, 32, ColorSpace::ARGB8888) == Result::Success);
+    REQUIRE(animation->picture()->load(json, strlen(json), "lottie", nullptr, true) == Result::Success);
+    REQUIRE(canvas->add(animation->picture()) == Result::Success);
+    if (frame > 0.0f) REQUIRE(animation->frame(frame) == Result::Success);
+    REQUIRE(canvas->update() == Result::Success);
+    REQUIRE(canvas->draw(true) == Result::Success);
+    REQUIRE(canvas->sync() == Result::Success);
+    return buffer;
+}
+
+TEST_CASE("Lottie legacy byte colors and closing cubic", "[tvgLottie]")
+{
+    REQUIRE(Initializer::init() == Result::Success);
+    auto pixels = renderLottie(R"({
+        "v":"4.0.0","w":32,"h":32,"ip":0,"op":2,"fr":30,
+        "layers":[{"ty":4,"ip":0,"op":2,"ks":{"o":{"k":100}},"shapes":[
+            {"ty":"sh","closed":true,"ks":{"k":{"v":[[4,16],[28,16]],"i":[[0,16],[0,0]],"o":[[0,0],[0,16]]}}},
+            {"ty":"fl","c":{"k":[25,80,160,255]},"o":{"k":100}}
+        ]}]})");
+    REQUIRE(pixels[20 * 32 + 16] == 0xff1950a0);
+    REQUIRE(pixels[10 * 32 + 16] == 0);
+    REQUIRE(Initializer::term() == Result::Success);
+}
+
+TEST_CASE("Lottie legacy path closure is independent of key order", "[tvgLottie]")
+{
+    REQUIRE(Initializer::init() == Result::Success);
+    auto pixels = renderLottie(R"({
+        "w":32,"h":32,"ip":0,"op":2,"fr":30,
+        "layers":[{"ty":4,"ip":0,"op":2,"ks":{"o":{"k":100}},"shapes":[
+            {"ty":"sh","ks":{"k":{"v":[[4,16],[28,16]],"i":[[0,16],[0,0]],"o":[[0,0],[0,16]]}},"closed":true},
+            {"ty":"sh","ks":{"k":{"c":false,"v":[[4,16],[28,16]],"i":[[0,-16],[0,0]],"o":[[0,0],[0,-16]]}},"closed":true},
+            {"ty":"fl","c":{"k":[1,0,0,1]},"o":{"k":100}}
+        ]}]})");
+    REQUIRE(pixels[20 * 32 + 16] == 0xffff0000);
+    REQUIRE(pixels[10 * 32 + 16] == 0);
+    REQUIRE(Initializer::term() == Result::Success);
+}
+
+TEST_CASE("Lottie legacy mask closure applies to animated paths", "[tvgLottie]")
+{
+    REQUIRE(Initializer::init() == Result::Success);
+    auto pixels = renderLottie(R"({
+        "v":"4.0.0","w":32,"h":32,"ip":0,"op":3,"fr":30,
+        "layers":[{"ty":1,"ip":0,"op":3,"ks":{"o":{"k":100}},"sw":32,"sh":32,"sc":"#ffffff",
+        "masksProperties":[{"mode":"a","pt":{"k":[
+            {"t":0,"s":[{"v":[[4,16],[28,16]],"i":[[0,16],[0,0]],"o":[[0,0],[0,16]]}],
+             "e":[{"v":[[4,16],[28,16]],"i":[[0,-16],[0,0]],"o":[[0,0],[0,-16]]}]},
+            {"t":1}
+        ]},"cl":true,"o":{"k":100}}]}]})", 1.0f);
+    REQUIRE(pixels[10 * 32 + 16] == 0xffffffff);
+    REQUIRE(pixels[20 * 32 + 16] == 0);
+    REQUIRE(Initializer::term() == Result::Success);
+}
+
+#endif
+
 TEST_CASE("Lottie Coverages", "[tvgLottie]")
 {
     REQUIRE(Initializer::init() == Result::Success);
@@ -482,25 +545,10 @@ TEST_CASE("Lottie Embedded Fonts Share", "[tvgLottie]")
 
 #ifdef THORVG_LOTTIE_EXPRESSIONS_SUPPORT
 #ifdef THORVG_CPU_ENGINE_SUPPORT
-static vector<uint32_t> renderTrace(const char* json, float frame = 0.0f)
-{
-    vector<uint32_t> buffer(32 * 32);
-    auto animation = unique_ptr<Animation>(Animation::gen());
-    auto canvas = unique_ptr<SwCanvas>(SwCanvas::gen());
-    REQUIRE(canvas->target(buffer.data(), 32, 32, 32, ColorSpace::ARGB8888) == Result::Success);
-    REQUIRE(animation->picture()->load(json, strlen(json), "lottie", nullptr, true) == Result::Success);
-    REQUIRE(canvas->add(animation->picture()) == Result::Success);
-    if (frame > 0.0f) REQUIRE(animation->frame(frame) == Result::Success);
-    REQUIRE(canvas->update() == Result::Success);
-    REQUIRE(canvas->draw(true) == Result::Success);
-    REQUIRE(canvas->sync() == Result::Success);
-    return buffer;
-}
-
 TEST_CASE("Lottie trace distance along a cubic", "[tvgLottie]")
 {
     REQUIRE(Initializer::init() == Result::Success);
-    auto pixels = renderTrace(R"json({
+    auto pixels = renderLottie(R"json({
         "w":32,"h":32,"ip":0,"op":2,"fr":30,
         "layers":[
             {"ty":1,"ind":1,"ip":0,"op":2,"sw":4,"sh":4,"sc":"#ff0000","ks":{"o":{"k":100},
@@ -518,7 +566,7 @@ TEST_CASE("Lottie trace distance along a cubic", "[tvgLottie]")
 TEST_CASE("Lottie trace transform before the source is drawn", "[tvgLottie]")
 {
     REQUIRE(Initializer::init() == Result::Success);
-    auto pixels = renderTrace(R"json({
+    auto pixels = renderLottie(R"json({
         "w":32,"h":32,"ip":0,"op":2,"fr":30,
         "layers":[
             {"ty":4,"ind":1,"nm":"source","ip":0,"op":2,"ks":{"p":{"k":[12,8]},"o":{"k":100}},"shapes":[]},
@@ -540,7 +588,7 @@ TEST_CASE("Lottie trace tangent at the midpoint of a short cubic", "[tvgLottie]"
              "p":{"k":[0,0],"x":"var path=thisComp.layer('bar')('ADBE Root Vectors Group')(1)('ADBE Vector Shape');var t=path.tangentOnPath(0.5);var $bm_rt=[16+10*t[0],16+10*t[1]];"}}},
             {"ty":4,"ind":2,"nm":"bar","ip":0,"op":2,"ks":{"o":{"k":100}},"shapes":[
                 {"ty":"sh","ks":{"k":{"v":[[0,0],[4,0]],"i":[[0,0],[-1,1]],"o":[[1,1],[0,0]],"c":false}}}]}]})json";
-    REQUIRE(renderTrace(json, 1.0f)[18 * 32 + 28] == 0xffff0000);
+    REQUIRE(renderLottie(json, 1.0f)[18 * 32 + 28] == 0xffff0000);
     REQUIRE(Initializer::term() == Result::Success);
 }
 
@@ -558,8 +606,8 @@ TEST_CASE("Lottie trace progress loops after the last key", "[tvgLottie]")
             ]}]
         }]
     })json";
-    REQUIRE(renderTrace(json, 4)[10 * 32 + 6] == 0xffff0000);
-    REQUIRE(renderTrace(json, 5)[10 * 32 + 22] == 0xffff0000);
+    REQUIRE(renderLottie(json, 4)[10 * 32 + 6] == 0xffff0000);
+    REQUIRE(renderLottie(json, 5)[10 * 32 + 22] == 0xffff0000);
     REQUIRE(Initializer::term() == Result::Success);
 }
 
@@ -574,8 +622,8 @@ TEST_CASE("Lottie slider dependencies follow names in either order", "[tvgLottie
             "layers":[{"ty":1,"ind":1,"ip":0,"op":10,"sw":4,"sh":4,"sc":"#ff0000",
             "ks":{"o":{"k":100},"p":{"k":[0,0],"x":"var p=thisLayer.effect('Trace')('Progress');var $bm_rt=[p.value,p];"}},
             "ef":[{"ty":5,"nm":"Trace","ef":[)json" + props + "]}]}]}";
-        REQUIRE(renderTrace(json.c_str(), 1)[12 * 32 + 12] == 0xffff0000);
-        REQUIRE(renderTrace(json.c_str(), 8)[19 * 32 + 19] == 0xffff0000);
+        REQUIRE(renderLottie(json.c_str(), 1)[12 * 32 + 12] == 0xffff0000);
+        REQUIRE(renderLottie(json.c_str(), 8)[19 * 32 + 19] == 0xffff0000);
     }
     REQUIRE(Initializer::term() == Result::Success);
 }
@@ -583,7 +631,7 @@ TEST_CASE("Lottie slider dependencies follow names in either order", "[tvgLottie
 TEST_CASE("Lottie cyclic slider reads its base value", "[tvgLottie]")
 {
     REQUIRE(Initializer::init() == Result::Success);
-    auto pixels = renderTrace(R"json({
+    auto pixels = renderLottie(R"json({
         "w":32,"h":32,"ip":0,"op":2,"fr":30,
         "layers":[{"ty":1,"ind":1,"ip":0,"op":2,"sw":4,"sh":4,"sc":"#ff0000",
             "ks":{"o":{"k":100},"p":{"k":[0,0],"x":"var $bm_rt=[thisLayer.effect('Trace')('A').value,8];"}},
@@ -610,7 +658,7 @@ static vector<uint32_t> traceEndpoint(bool closed)
             ]}
         ]
     })json";
-    return renderTrace(json.c_str());
+    return renderLottie(json.c_str());
 }
 
 TEST_CASE("Lottie trace tangent at path endpoints", "[tvgLottie]")
