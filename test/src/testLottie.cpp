@@ -230,7 +230,7 @@ TEST_CASE("Lottie footage exposes local JSON array values to expressions", "[tvg
         "layers":[
             {"ty":15,"ind":1,"nm":"Values","refId":"values","ip":0,"op":2,"ks":{"o":{"k":100}}},
             {"ty":1,"ind":2,"ip":0,"op":2,"sw":32,"sh":32,"sc":"#ff0000",
-             "ks":{"o":{"k":0,"x":"var $bm_rt=thisComp.layer('Values')('Data')('Outline')('samples')('samples 0')('opacity');"}}}
+             "ks":{"o":{"k":0,"x":"var sample=thisComp.layer('Values')('Data')('Outline')('samples')('samples 0'); var $bm_rt=sample('visible') && sample('label') === '赤' ? sample('opacity') : 0;"}}}
         ]
     })json", 0.0f, TEST_DIR);
     REQUIRE(pixels[16 * 32 + 16] == 0xffff0000);

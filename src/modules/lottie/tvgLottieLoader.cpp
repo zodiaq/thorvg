@@ -63,7 +63,7 @@ bool LottieLoader::prepare()
             if (!footage->src.external || !path) continue;
             uint32_t len;
             if (auto json = Loader::open(path, len, true)) {
-                footage->data.Parse<rapidjson::kParseIterativeFlag>(json);
+                footage->load(json);
                 tvg::free(json);
             }
         }

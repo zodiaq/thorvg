@@ -41,6 +41,37 @@ static unsigned long _int2str(int num)
 }
 
 
+#if defined(THORVG_LOTTIE_EXPRESSIONS_SUPPORT) && defined(THORVG_FILE_IO_SUPPORT)
+// Reuse the animation's iterative reader instead of instantiating a second
+// JSON parser. The input is released after loading, so copy keys and strings.
+void LottieFootage::load(char* json)
+{
+    auto populate = [json](Document& doc) {
+        LookaheadParserHandler parser(json);
+        using State = LookaheadParserHandler;
+        do {
+            if (!parser.parseNext()) return false;
+            auto& val = parser.val;
+            switch (parser.state) {
+                case State::kEnteringObject: doc.StartObject(); break;
+                case State::kEnteringArray: doc.StartArray(); break;
+                case State::kExitingObject: doc.EndObject(val.GetUint()); break;
+                case State::kExitingArray: doc.EndArray(val.GetUint()); break;
+                case State::kHasKey: doc.Key(val.GetString(), val.GetStringLength(), true); break;
+                case State::kHasString: doc.String(val.GetString(), val.GetStringLength(), true); break;
+                case State::kHasNumber: doc.Double(val.GetDouble()); break;
+                case State::kHasBool: doc.Bool(val.GetBool()); break;
+                case State::kHasNull: doc.Null(); break;
+                default: return false;
+            }
+        } while (!parser.reader.IterativeParseComplete());
+        return true;
+    };
+    data.Populate(populate);
+}
+#endif
+
+
 void LottieParser::getExpression(char* code, LottieComposition* comp, LottieLayer* layer, LottieObject* object, LottieProperty* property)
 {
     if (!comp->expressions) comp->expressions = true;

@@ -34,6 +34,8 @@ struct LottieFootage : LottieObject
     rapidjson::Document data;
 
     LottieFootage() : LottieObject(LottieObject::Footage) {}
+
+    void load(char* json);
 };
 #endif
 
