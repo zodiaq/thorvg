@@ -1230,7 +1230,7 @@ void LottieParser::parseTextRange(LottieText* text)
                     else if (KEY_AS("ne")) parseProperty(selector->minEase, selector);
                     else if (KEY_AS("a")) parseProperty(selector->maxAmount, selector);
                     else if (KEY_AS("b")) selector->based = (LottieTextRange::Based) getInt();
-                    else if (KEY_AS("rn")) selector->random = getInt() ? rand() : 0;
+                    else if (KEY_AS("rn")) selector->random = getInt() != 0;
                     else if (KEY_AS("sh")) selector->shape = (LottieTextRange::Shape) getInt();
                     else if (KEY_AS("o")) parseProperty(selector->offset, selector);
                     else if (KEY_AS("r")) selector->rangeUnit = (LottieTextRange::Unit) getInt();
@@ -1261,8 +1261,10 @@ void LottieParser::parseTextRange(LottieText* text)
                         selector->style.flags.strokeColor = true;
                     }
                     else if (KEY_AS("so")) parseProperty(selector->style.strokeOpacity, selector);
-                    else if (KEY_AS("o")) parseProperty(selector->style.opacity, selector);
-                    else if (KEY_AS("p")) parseProperty(selector->style.position, selector);
+                    else if (KEY_AS("o")) {
+                        selector->style.flags.opacity = true;
+                        parseProperty(selector->style.opacity, selector);
+                    } else if (KEY_AS("p")) parseProperty(selector->style.position, selector);
                     else if (KEY_AS("s")) parseProperty(selector->style.scale, selector);
                     else if (KEY_AS("r")) parseProperty(selector->style.rotation, selector);
                     else skip();
