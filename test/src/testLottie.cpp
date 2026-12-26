@@ -36,6 +36,74 @@ using namespace std;
 
 #ifdef THORVG_LOTTIE_LOADER_SUPPORT
 
+#if defined(THORVG_CPU_ENGINE_SUPPORT) && defined(THORVG_LOTTIE_EXPRESSIONS_SUPPORT) && defined(THORVG_FILE_IO_SUPPORT)
+static vector<uint32_t> renderLottie(const char* json, float frame = 0.0f, const char* resourcePath = nullptr)
+{
+    vector<uint32_t> buffer(32 * 32);
+    auto animation = unique_ptr<Animation>(Animation::gen());
+    auto canvas = unique_ptr<SwCanvas>(SwCanvas::gen());
+    REQUIRE(canvas->target(buffer.data(), 32, 32, 32, ColorSpace::ARGB8888) == Result::Success);
+    REQUIRE(animation->picture()->load(json, strlen(json), "lottie", resourcePath, true) == Result::Success);
+    REQUIRE(canvas->add(animation->picture()) == Result::Success);
+    if (frame > 0.0f) REQUIRE(animation->frame(frame) == Result::Success);
+    REQUIRE(canvas->update() == Result::Success);
+    REQUIRE(canvas->draw(true) == Result::Success);
+    REQUIRE(canvas->sync() == Result::Success);
+    return buffer;
+}
+
+TEST_CASE("Lottie footage rejects parent paths across asset fields", "[tvgLottie]")
+{
+    REQUIRE(Initializer::init(0) == Result::Success);
+    auto pixels = renderLottie(R"json({
+        "w":32,"h":32,"ip":0,"op":2,"fr":30,
+        "assets":[{"id":"v","u":".","p":"./res/footage-values.json","t":3}],
+        "layers":[
+            {"ty":15,"ind":1,"nm":"V","refId":"v","ip":0,"op":2,"ks":{"o":{"k":100}}},
+            {"ty":1,"ind":2,"ip":0,"op":2,"sw":32,"sh":32,"sc":"#ff0000",
+             "ks":{"o":{"k":0,"x":"var $bm_rt=thisComp.layer('V') === undefined ? 100 : 0;"}}}
+        ]
+    })json",
+                               0.0f, TEST_DIR);
+    REQUIRE(pixels[16 * 32 + 16] == 0xffff0000);
+    REQUIRE(Initializer::term() == Result::Success);
+}
+
+TEST_CASE("Lottie footage validates the array name in an indexed label", "[tvgLottie]")
+{
+    REQUIRE(Initializer::init() == Result::Success);
+    auto pixels = renderLottie(R"json({
+        "w":32,"h":32,"ip":0,"op":2,"fr":30,
+        "assets":[{"id":"values","u":"","p":"footage-values.json","e":0,"t":3}],
+        "layers":[
+            {"ty":15,"ind":1,"nm":"Values","refId":"values","ip":0,"op":2,"ks":{"o":{"k":100}}},
+            {"ty":1,"ind":2,"ip":0,"op":2,"sw":32,"sh":32,"sc":"#ff0000",
+             "ks":{"o":{"k":0,"x":"var a=thisComp.layer('Values')('Data')('Outline')('samples'); var $bm_rt=a('anything 0') || a('-0') || a('1') ? 0 : a(0)('opacity');"}}}
+        ]
+    })json",
+                               0.0f, TEST_DIR);
+    REQUIRE(pixels[16 * 32 + 16] == 0xffff0000);
+    REQUIRE(Initializer::term() == Result::Success);
+}
+
+TEST_CASE("Lottie footage exposes local JSON array values to expressions", "[tvgLottie]")
+{
+    REQUIRE(Initializer::init() == Result::Success);
+    auto pixels = renderLottie(R"json({
+        "w":32,"h":32,"ip":0,"op":2,"fr":30,
+        "assets":[{"id":"values","u":"","p":"footage-values.json","e":0,"t":3}],
+        "layers":[
+            {"ty":15,"ind":1,"nm":"Values","refId":"values","ip":0,"op":2,"ks":{"o":{"k":100}}},
+            {"ty":1,"ind":2,"ip":0,"op":2,"sw":32,"sh":32,"sc":"#ff0000",
+             "ks":{"o":{"k":0,"x":"var sample=thisComp.layer('Values')('Data')('Outline')('samples')('samples 0'); var $bm_rt=sample('visible') && sample('label') === '赤' ? sample('opacity') : 0;"}}}
+        ]
+    })json",
+                               0.0f, TEST_DIR);
+    REQUIRE(pixels[16 * 32 + 16] == 0xffff0000);
+    REQUIRE(Initializer::term() == Result::Success);
+}
+#endif
+
 TEST_CASE("Lottie Coverages", "[tvgLottie]")
 {
     REQUIRE(Initializer::init() == Result::Success);

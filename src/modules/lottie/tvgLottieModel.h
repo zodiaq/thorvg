@@ -278,6 +278,7 @@ struct LottieObject
         PuckerBloat,
         ZigZag,
         TextRange,
+        Footage,
         Audio
     };
 
@@ -1127,7 +1128,17 @@ struct LottieRootLayer : LottieGroup
 
 struct LottieLayer : LottieRootLayer
 {
-    enum Type : uint8_t {Precomp = 0, Solid, Image, Null, Shape, Text, Audio};
+    enum Type : uint8_t
+    {
+        Precomp = 0,
+        Solid,
+        Image,
+        Null,
+        Shape,
+        Text,
+        Audio,
+        Footage = 15
+    };
 
     LottieLayer();
     ~LottieLayer();

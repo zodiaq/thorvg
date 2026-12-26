@@ -131,8 +131,9 @@ struct LookaheadParserHandler
         return true;
     }
 
-    bool EndObject(SizeType)
+    bool EndObject(SizeType count)
     {
+        val.SetUint(count);
         state = kExitingObject;
         return true;
     }
@@ -143,8 +144,9 @@ struct LookaheadParserHandler
         return true;
     }
 
-    bool EndArray(SizeType)
+    bool EndArray(SizeType count)
     {
+        val.SetUint(count);
         state = kExitingArray;
         return true;
     }

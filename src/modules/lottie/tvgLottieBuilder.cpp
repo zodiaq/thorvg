@@ -1635,7 +1635,7 @@ static void _buildReference(LottieComposition* comp, LottieLayer* layer)
                 layer->reqFragment = asset->reqFragment;
                 layer->effect |= asset->effect;
             }
-        } else if (layer->type == LottieLayer::Image || layer->type == LottieLayer::Audio) {
+        } else if ((layer->type == LottieLayer::Image && p->type == LottieObject::Image) || (layer->type == LottieLayer::Audio && p->type == LottieObject::Audio)) {
             layer->children.push(p);
         }
         break;

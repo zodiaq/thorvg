@@ -40,6 +40,37 @@ static unsigned long _int2str(int num)
     return djb2Encode(str);
 }
 
+#if defined(THORVG_LOTTIE_EXPRESSIONS_SUPPORT) && defined(THORVG_FILE_IO_SUPPORT)
+// Reuse the animation's iterative reader instead of instantiating a second
+// JSON parser. The input is released after loading, so copy keys and strings.
+void LottieFootage::load(char* json)
+{
+    auto populate = [json](Document& doc) {
+        LookaheadParserHandler parser(json);
+        using State = LookaheadParserHandler;
+        do {
+            if (!parser.parseNext()) return false;
+            auto& val = parser.val;
+            switch (parser.state) {
+                case State::kEnteringObject: doc.StartObject(); break;
+                case State::kEnteringArray: doc.StartArray(); break;
+                case State::kExitingObject: doc.EndObject(val.GetUint()); break;
+                case State::kExitingArray: doc.EndArray(val.GetUint()); break;
+                case State::kHasKey: doc.Key(val.GetString(), val.GetStringLength(), true); break;
+                case State::kHasString: doc.String(val.GetString(), val.GetStringLength(), true); break;
+                case State::kHasNumber: doc.Double(val.GetDouble()); break;
+                case State::kHasBool: doc.Bool(val.GetBool()); break;
+                case State::kHasNull: doc.Null(); break;
+                default: return false;
+            }
+        } while (!parser.reader.IterativeParseComplete());
+        return true;
+    };
+    auto doc = std::make_shared<Document>();
+    doc->Populate(populate);
+    if (doc->IsObject() || doc->IsArray()) data = doc;
+}
+#endif
 
 void LottieParser::getExpression(char* code, LottieComposition* comp, LottieLayer* layer, LottieObject* object, LottieProperty* property)
 {
@@ -1010,6 +1041,7 @@ LottieObject* LottieParser::parseAsset()
     float width = 0.0f;
     float height = 0.0f;
     auto embedded = false;
+    auto footage = false;
 
     while (auto key = nextObjectKey()) {
         if (KEY_AS("id"))
@@ -1021,6 +1053,7 @@ LottieObject* LottieParser::parseAsset()
             }
         }
         else if (KEY_AS("layers")) obj = parseLayers();
+        else if (KEY_AS("t") && peekType() == kNumberType) footage = getInt() == 3;
         else if (KEY_AS("u")) subPath = getString();
         else if (KEY_AS("p")) data = getString();
         else if (KEY_AS("w")) width = getFloat();
@@ -1030,7 +1063,22 @@ LottieObject* LottieParser::parseAsset()
         else skip();
     }
     if (data && !obj) {
-        if (!strncmp(data, "data:image/", 11) || width != 0.0f || height != 0.0f) {
+        if (footage) {
+#ifdef THORVG_LOTTIE_EXPRESSIONS_SUPPORT
+            if (!expressions || embedded || !dirName) return nullptr;
+            auto ext = strrchr(data, '.');
+            if (!ext || strcasecmp(ext, ".json")) return nullptr;
+            auto asset = new LottieFootage;
+            parseAssetSource(asset->src, data, subPath, "data:application/json", false, asset->src.external);
+            // Check the joined asset name. A parent component may span u and p.
+            auto relative = asset->src.external ? asset->src.path + strlen(dirName) + 1 : nullptr;
+            if (!relative || *relative == '/' || *relative == '\\' || strchr(relative, ':') || strstr(relative, "..")) {
+                delete asset;
+                return nullptr;
+            }
+            obj = asset;
+#endif
+        } else if (!strncmp(data, "data:image/", 11) || width != 0.0f || height != 0.0f) {
             obj = new LottieImage;
             parseImage(static_cast<LottieImage*>(obj), data, subPath, width, height, embedded);
             if (sid) registerSlot(static_cast<LottieImage*>(obj), sid, static_cast<LottieImage*>(obj)->asset);
@@ -1295,6 +1343,7 @@ void LottieParser::parseText(Array<LottieObject*>& parent)
     enterObject();
 
     auto text = new LottieText;
+    context.parent = text;
 
     while (auto key = nextObjectKey()) {
         if (KEY_AS("d")) parseProperty(text->doc, text);
@@ -1701,7 +1750,7 @@ LottieProperty* LottieParser::parse(LottieSlot* slot)
                 else skip();
             }
             if (!obj) return nullptr;
-            prop = new LottieAsset(static_cast<LottieImage*>(obj)->asset);
+            if (obj->type == LottieObject::Image) prop = new LottieAsset(static_cast<LottieImage*>(obj)->asset);
             delete(obj);
             break;
         }
