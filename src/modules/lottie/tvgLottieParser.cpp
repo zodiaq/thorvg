@@ -70,29 +70,14 @@ LottieEffect* LottieParser::getEffect(int type)
     }
 }
 
-
-MaskMethod LottieParser::getMaskMethod(bool inversed)
+static MaskMethod _maskMethod(const char* mode, bool inverse)
 {
-    auto mode = getString();
     if (!mode) return MaskMethod::None;
-
-    switch (mode[0]) {
-        case 'a': {
-            if (inversed) return MaskMethod::InvAlpha;
-            else return MaskMethod::Add;
-        }
-        case 's': {
-            if (inversed) return MaskMethod::Intersect;
-            return MaskMethod::Subtract;
-        }
-        case 'i': {
-            if (inversed) return MaskMethod::Difference;
-            return MaskMethod::Intersect;
-        }
-        case 'f': {
-            if (inversed) return MaskMethod::Intersect;
-            return MaskMethod::Difference;
-        }
+    switch (*mode) {
+        case 'a': return inverse ? MaskMethod::InvAlpha : MaskMethod::Add;
+        case 's': return inverse ? MaskMethod::Intersect : MaskMethod::Subtract;
+        case 'i': return inverse ? MaskMethod::Subtract : MaskMethod::Intersect;
+        case 'f': return inverse ? MaskMethod::Intersect : MaskMethod::Difference;
         case 'l': return MaskMethod::Lighten;
         case 'd': return MaskMethod::Darken;
         default: return MaskMethod::None;
@@ -1322,15 +1307,18 @@ void LottieParser::getLayerSize(float& val)
 LottieMask* LottieParser::parseMask()
 {
     auto mask = new LottieMask;
+    const char* mode = nullptr;
+    auto inverse = false;
     enterObject();
     while (auto key = nextObjectKey()) {
-        if (KEY_AS("inv")) mask->inverse = getBool();
-        else if (KEY_AS("mode")) mask->method = getMaskMethod(mask->inverse);
+        if (KEY_AS("inv")) inverse = getBool();
+        else if (KEY_AS("mode")) mode = getString();
         else if (KEY_AS("pt")) getPathSet(nullptr, mask->pathset);
         else if (KEY_AS("o")) parseProperty(mask->opacity);
         else if (KEY_AS("x")) parseProperty(mask->expand);
         else skip();
     }
+    mask->method = _maskMethod(mode, inverse);
     return mask;
 }
 

@@ -230,8 +230,7 @@ struct LottieMask
     LottiePathSet pathset;
     LottieFloat expand = 0.0f;
     LottieOpacity opacity = 255;
-    MaskMethod method;
-    bool inverse = false;
+    MaskMethod method = MaskMethod::None;
 };
 
 // Property (Slot) Override Helper

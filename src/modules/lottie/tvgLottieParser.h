@@ -53,7 +53,6 @@ public:
 private:
     RGB32 getColor(const char *str);
     FillRule getFillRule();
-    MaskMethod getMaskMethod(bool inversed);
     LottieInterpolator* getInterpolator(const Point& out, const Point& in);
     LottieEffect* getEffect(int type);
 

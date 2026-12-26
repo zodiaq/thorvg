@@ -36,6 +36,80 @@ using namespace std;
 
 #ifdef THORVG_LOTTIE_LOADER_SUPPORT
 
+#ifdef THORVG_CPU_ENGINE_SUPPORT
+static vector<uint32_t> renderLottie(const char* json, float frame = 0.0f, const char* resourcePath = nullptr)
+{
+    vector<uint32_t> buffer(32 * 32);
+    auto animation = unique_ptr<Animation>(Animation::gen());
+    auto canvas = unique_ptr<SwCanvas>(SwCanvas::gen());
+    REQUIRE(canvas->target(buffer.data(), 32, 32, 32, ColorSpace::ARGB8888) == Result::Success);
+    REQUIRE(animation->picture()->load(json, strlen(json), "lottie", resourcePath, true) == Result::Success);
+    REQUIRE(canvas->add(animation->picture()) == Result::Success);
+    if (frame > 0.0f) REQUIRE(animation->frame(frame) == Result::Success);
+    REQUIRE(canvas->update() == Result::Success);
+    REQUIRE(canvas->draw(true) == Result::Success);
+    REQUIRE(canvas->sync() == Result::Success);
+    return buffer;
+}
+
+TEST_CASE("Lottie masks intersect the accumulated coverage", "[tvgLottie]")
+{
+    REQUIRE(Initializer::init() == Result::Success);
+    auto pixels = renderLottie(R"({
+        "w":32,"h":32,"ip":0,"op":2,"fr":30,
+        "layers":[{"ty":1,"ip":0,"op":2,"ks":{"o":{"k":100}},"sw":32,"sh":32,"sc":"#ffffff",
+        "masksProperties":[
+            {"mode":"a","pt":{"k":{"c":true,"v":[[0,0],[16,0],[16,32],[0,32]],"i":[[0,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[0,0]]}}},
+            {"mode":"a","pt":{"k":{"c":true,"v":[[16,0],[32,0],[32,32],[16,32]],"i":[[0,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[0,0]]}}},
+            {"mode":"i","pt":{"k":{"c":true,"v":[[0,0],[32,0],[32,16],[0,16]],"i":[[0,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[0,0]]}}}
+        ]}]})");
+    REQUIRE(pixels[8 * 32 + 8] == 0xffffffff);
+    REQUIRE(pixels[8 * 32 + 24] == 0xffffffff);
+    REQUIRE(pixels[24 * 32 + 8] == 0);
+    REQUIRE(Initializer::term() == Result::Success);
+}
+
+TEST_CASE("Lottie inverted masks combine independently of key order", "[tvgLottie]")
+{
+    REQUIRE(Initializer::init() == Result::Success);
+    for (auto mode : {"\"inv\":true,\"mode\":\"i\"", "\"mode\":\"i\",\"inv\":true", "\"mode\":\"a\",\"inv\":true"}) {
+        string json = R"({
+            "w":32,"h":32,"ip":0,"op":2,"fr":30,
+            "layers":[{"ty":1,"ip":0,"op":2,"ks":{"o":{"k":100}},"sw":32,"sh":32,"sc":"#ffffff",
+            "masksProperties":[
+                {"mode":"a","pt":{"k":{"c":true,"v":[[0,0],[16,0],[16,32],[0,32]],"i":[[0,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[0,0]]}}},
+                {)";
+        json += mode;
+        json += R"(,"pt":{"k":{"c":true,"v":[[0,0],[32,0],[32,16],[0,16]],"i":[[0,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[0,0]]}}}
+            ]}]})";
+        auto pixels = renderLottie(json.c_str());
+        auto add = strstr(mode, "\"a\"") != nullptr;
+        REQUIRE(pixels[8 * 32 + 8] == (add ? 0xffffffff : 0));
+        REQUIRE(pixels[8 * 32 + 24] == 0);
+        REQUIRE(pixels[24 * 32 + 8] == 0xffffffff);
+        REQUIRE(pixels[24 * 32 + 24] == (add ? 0xffffffff : 0));
+    }
+    REQUIRE(Initializer::term() == Result::Success);
+}
+
+TEST_CASE("Lottie intersects after a subtractive first mask", "[tvgLottie]")
+{
+    REQUIRE(Initializer::init() == Result::Success);
+    auto pixels = renderLottie(R"({
+        "w":32,"h":32,"ip":0,"op":2,"fr":30,
+        "layers":[{"ty":1,"ip":0,"op":2,"ks":{"o":{"k":100}},"sw":32,"sh":32,"sc":"#ffffff",
+        "masksProperties":[
+            {"mode":"s","pt":{"k":{"c":true,"v":[[0,0],[16,0],[16,32],[0,32]],"i":[[0,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[0,0]]}}},
+            {"mode":"i","pt":{"k":{"c":true,"v":[[0,0],[32,0],[32,16],[0,16]],"i":[[0,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[0,0]]}}}
+        ]}]})");
+    REQUIRE(pixels[8 * 32 + 8] == 0);
+    REQUIRE(pixels[8 * 32 + 24] == 0xffffffff);
+    REQUIRE(pixels[24 * 32 + 8] == 0);
+    REQUIRE(pixels[24 * 32 + 24] == 0);
+    REQUIRE(Initializer::term() == Result::Success);
+}
+#endif
+
 TEST_CASE("Lottie Coverages", "[tvgLottie]")
 {
     REQUIRE(Initializer::init() == Result::Success);
