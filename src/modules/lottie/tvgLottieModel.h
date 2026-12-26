@@ -39,6 +39,7 @@
 #endif
 
 struct LottieComposition;
+struct LottieBuilder;
 
 struct LottieStroke
 {
@@ -109,6 +110,7 @@ struct LottieFxCustom : LottieEffect
         LottieProperty* property;
         unsigned long nm = 0;  //encoded by djb2
         unsigned long mn = 0;  //encoded by djb2
+        bool layer = false;
     };
 
     char* name = nullptr;
@@ -140,16 +142,17 @@ struct LottieFxCustom : LottieEffect
         }
         if (prop) {
             props.push({prop, });
+            props.last().layer = type == 10;
             return &props.last();
         }
         return nullptr;
     }
 
-    LottieProperty* property(const char* name)
+    Property* property(const char* name)
     {
         auto id = djb2Encode(name);
         for (auto& p : props) {
-            if (p.mn == id || p.nm == id) return p.property;
+            if (p.mn == id || p.nm == id) return &p;
         }
         return nullptr;
     }
@@ -227,6 +230,7 @@ struct LottieFxGaussianBlur : LottieEffect
 
 struct LottieMask
 {
+    unsigned long id = 0;
     LottiePathSet pathset;
     LottieFloat expand = 0.0f;
     LottieOpacity opacity = 255;
@@ -278,6 +282,7 @@ struct LottieObject
         PuckerBloat,
         ZigZag,
         TextRange,
+        Footage,
         Audio
     };
 
@@ -336,6 +341,7 @@ struct LottieTextRange : LottieObject
         style.flags.fillColor = 0;
         style.flags.strokeColor = 0;
         style.flags.strokeWidth = 0;
+        style.flags.opacity = 0;
     }
 
     struct {
@@ -354,6 +360,7 @@ struct LottieTextRange : LottieObject
             bool fillColor : 1;
             bool strokeColor : 1;
             bool strokeWidth : 1;
+            bool opacity : 1;
         } flags;
     } style;
 
@@ -367,7 +374,8 @@ struct LottieTextRange : LottieObject
     Based based = Chars;
     Shape shape = Square;
     Unit rangeUnit = Percent;
-    uint8_t random = 0;
+    Array<uint32_t> order;
+    bool random = false;
     bool expressible = false;
 
     float factor(float frameNo, float totalLen, float idx);
@@ -515,6 +523,7 @@ struct LottieTrimpath : LottieObject
 
     bool mergeable() override
     {
+        if (start.exp || end.exp || offset.exp) return false;
         if (!start.frames && start.value == 0.0f && !end.frames && end.value == 100.0f && !offset.frames && offset.value == 0.0f) return true;
         return false;
     }
@@ -686,6 +695,8 @@ struct LottieEllipse : LottieShape
 
 struct LottieTransform : LottieObject
 {
+    bool expressions = false;
+
     struct SeparateCoord
     {
         LottieFloat x = 0.0f;
@@ -1101,13 +1112,13 @@ struct LottieGroup : LottieObject, LottieRenderPooler<tvg::Shape>
 
 struct LottieRootLayer : LottieGroup
 {
-    LottieFloat timeRemap = -1.0f;
+    LottieTime timeRemap = -1.0;
 
     float timeStretch = 1.0f;
     float w = 0.0f, h = 0.0f;
     float inPoint = 0.0f;   // frame when the layer becomes visible
     float outPoint = 0.0f;  // frame when the layer becomes invisible
-    float startFrame = 0.0f;
+    double startFrame = 0.0;
 
     bool effect = false;  // true if any effect is activated in its tree
 
@@ -1127,7 +1138,7 @@ struct LottieRootLayer : LottieGroup
 
 struct LottieLayer : LottieRootLayer
 {
-    enum Type : uint8_t {Precomp = 0, Solid, Image, Null, Shape, Text, Audio};
+    enum Type : uint8_t {Precomp = 0, Solid, Image, Null, Shape, Text, Audio, Footage = 15};
 
     LottieLayer();
     ~LottieLayer();
@@ -1276,6 +1287,7 @@ struct LottieComposition
         if (frameNo > root->outPoint - 1.0f) frameNo = root->outPoint - 1.0f;
     }
 
+    LottieBuilder* builder = nullptr;
     LottieRootLayer* root = nullptr;
     char* name = nullptr;
     float w, h;

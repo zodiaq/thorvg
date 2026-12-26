@@ -131,8 +131,9 @@ struct LookaheadParserHandler
         return true;
     }
 
-    bool EndObject(SizeType)
+    bool EndObject(SizeType count)
     {
+        val.SetUint(count);
         state = kExitingObject;
         return true;
     }
@@ -143,8 +144,9 @@ struct LookaheadParserHandler
         return true;
     }
 
-    bool EndArray(SizeType)
+    bool EndArray(SizeType count)
     {
+        val.SetUint(count);
         state = kExitingArray;
         return true;
     }
@@ -165,7 +167,8 @@ struct LookaheadParserHandler
     bool enterArray();
     bool nextArrayValue();
     int getInt();
-    float getFloat();
+    double getDouble();
+    float getFloat() { return static_cast<float>(getDouble()); }
     const char* getString();
     char* getStringCopy();
     bool getBool();

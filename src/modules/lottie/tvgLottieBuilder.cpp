@@ -176,6 +176,21 @@ static bool _update(LottieTransform* transform, float frameNo, Matrix& matrix, u
 }
 
 
+const Matrix& LottieBuilder::layerMatrix(LottieLayer* layer, float frameNo)
+{
+    // toComp() may run before its source is drawn. Avoid re-entering the
+    // expression evaluator for transforms that depend on expressions.
+    auto source = layer;
+    auto limit = layer->precomp->children.count;
+    while (source && source->cache.revision != curRev) {
+        if (!limit-- || (source->transform && source->transform->expressions)) return layer->cache.matrix;
+        source = source->parent;
+    }
+    updateTransform(layer, frameNo);
+    return layer->cache.matrix;
+}
+
+
 void LottieBuilder::updateTransform(LottieLayer* layer, float frameNo)
 {
     if (!layer) return;
@@ -931,6 +946,29 @@ void LottieBuilder::updateChildren(LottieGroup* parent, float frameNo, Inlist<Re
 }
 
 
+//An expression may read a controller before the reverse drawing pass visits it.
+void LottieBuilder::prepareExpressions(LottieRootLayer* root, float frameNo)
+{
+    for (auto child : root->children) {
+        auto layer = static_cast<LottieLayer*>(child);
+        for (auto effect : layer->effects) {
+            if (effect->type != LottieEffect::Custom) continue;
+            for (auto& prop : static_cast<LottieFxCustom*>(effect)->props) {
+                if (prop.layer) {
+                    auto index = (*static_cast<LottieInteger*>(prop.property))(frameNo);
+                    updateTransform(root->layerByIdx(index), frameNo);
+                    updateTransform(layer, frameNo);
+                }
+            }
+        }
+    }
+    for (auto child : root->children) {
+        auto layer = static_cast<LottieLayer*>(child);
+        if (layer->type == LottieLayer::Null) updateTransform(layer, frameNo);
+    }
+}
+
+
 void LottieBuilder::updatePrecomp(LottieComposition* comp, LottieLayer* precomp, float frameNo)
 {
     if (precomp->children.empty()) return;
@@ -940,6 +978,7 @@ void LottieBuilder::updatePrecomp(LottieComposition* comp, LottieLayer* precomp,
     // Each precomp instance can evaluate shared layers at a different frame.
     auto restore = curRev;
     curRev = ++revCnt;
+    if (exps && comp->expressions) prepareExpressions(precomp, frameNo);
 
     ARRAY_REVERSE_FOREACH(c, precomp->children) {
         auto child = static_cast<LottieLayer*>(*c);
@@ -1119,7 +1158,7 @@ Shape* LottieBuilder::textShape(LottieText* text, float frameNo, const TextDocum
 }
 
 
-bool LottieBuilder::updateTextRange(LottieText* text, float frameNo, Shape* shape, const TextDocument& doc, RenderText& ctx)
+bool LottieBuilder::updateTextRange(LottieText* text, float frameNo, Shape* shape, const TextDocument& doc, RenderText& ctx, float width)
 {
     if (text->ranges.empty()) return false;
 
@@ -1135,11 +1174,15 @@ bool LottieBuilder::updateTextRange(LottieText* text, float frameNo, Shape* shap
     for (auto range : text->ranges) {
         auto basedIdx = ctx.idx;
 
-        if (range->based == LottieTextRange::Based::CharsExcludingSpaces) basedIdx = ctx.idx - ctx.space;
-        else if (range->based == LottieTextRange::Based::Words) basedIdx = ctx.line + ctx.space;
+        auto count = ctx.nChars;
+        if (range->based == LottieTextRange::Based::CharsExcludingSpaces) {
+            basedIdx -= ctx.space;
+            count -= ctx.nSpaces;
+            if (!count) continue;
+        } else if (range->based == LottieTextRange::Based::Words) basedIdx = ctx.line + ctx.space;
         else if (range->based == LottieTextRange::Based::Lines) basedIdx = ctx.line;
 
-        auto f = range->factor(frameNo, float(ctx.nChars), (float)basedIdx);
+        auto f = range->factor(frameNo, float(count), (float)basedIdx);
         if (tvg::zero(f)) continue;
 
         needGroup = true;
@@ -1150,7 +1193,7 @@ bool LottieBuilder::updateTextRange(LottieText* text, float frameNo, Shape* shap
         rotation += f * range->style.rotation(frameNo, tween, exps);
 
         //fill & opacity
-        opacity = (uint8_t)(opacity - f * (opacity - range->style.opacity(frameNo, tween, exps)));
+        if (range->style.flags.opacity) opacity = (uint8_t)(opacity + f * (f * range->style.opacity(frameNo, tween, exps) - opacity));
         shape->opacity(opacity);
 
         range->color(frameNo, color, strokeColor, f, tween, exps);
@@ -1168,6 +1211,26 @@ bool LottieBuilder::updateTextRange(LottieText* text, float frameNo, Shape* shap
         auto spacing = f * range->style.lineSpace(frameNo, tween, exps);
         if (spacing > ctx.lineSpace) ctx.lineSpace = spacing;
     }
+    auto group = text->alignOp.group;
+    if (needGroup && (group == LottieText::AlignOption::Chars || group == LottieText::AlignOption::Line)) {
+        //Alignment is relative to half the group width and the text cap height.
+        auto align = text->alignOp.anchor(frameNo, tween, exps);
+        if (group == LottieText::AlignOption::Line) width = ctx.lineWidth;
+        Point pivot = {width * (0.5f + align.x * 0.005f), align.y * 1.2f * 0.714f};
+        if (group == LottieText::AlignOption::Line) pivot.x -= ctx.cursor.x;
+        Matrix m;
+        tvg::identity(&m);
+        translate(&m, ctx.cursor + translation / ctx.scale + pivot);
+        rotate(&m, rotation);
+        scaleR(&m, scaling * ctx.capScale);
+        translateR(&m, -pivot);
+        shape->transform(m);
+        tvg::identity(&m);
+        ctx.lineScene->transform(m);
+        ctx.lineScene->add(shape);
+        return true;
+    }
+
     // Apply line group transformation just once
     if (ctx.lineScene->paints().empty() && needGroup) {
         tvg::identity(&transform);
@@ -1245,15 +1308,15 @@ static LottieGlyph* _searchGlyph(const LottieFont* font, const char* p, const Te
     return nullptr;
 }
 
-static float _nextWordWidth(const LottieText* text, const TextDocument& doc, const char* p)
+static float _textWidth(const LottieText* text, const TextDocument& doc, const char* p, bool word)
 {
     float w = 0.0f;
     // accumulate width until space, carriage return (13), or end-of-text (3)
-    while (*p && *p != ' ' && (unsigned char)*p != 13 && (unsigned char)*p != 3) {
+    while (*p && (!word || *p != ' ') && (unsigned char)*p != 13 && (unsigned char)*p != 3) {
         float capScale;
         auto glyph = _searchGlyph(text->font, p, doc, capScale);
         if (glyph) {
-            w += (glyph->width + doc.tracking) * capScale;
+            w += (glyph->width + (word ? doc.tracking : 0.0f)) * capScale;
             p += glyph->len;
         } else ++p;
     }
@@ -1306,12 +1369,15 @@ void LottieBuilder::updateLocalFont(LottieLayer* layer, float frameNo, LottieTex
         }
         /* all lowercase letters are converted to uppercase in the "t" text field, making the "ca" value irrelevant, thus AllCaps is nothing to do.
            So only convert lowercase letters to uppercase (for 'SmallCaps' an extra scaling factor applied) */
+        if (ctx.cursor.x == 0.0f && !text->ranges.empty() && text->alignOp.group == LottieText::AlignOption::Line) {
+            ctx.lineWidth = _textWidth(text, doc, ctx.p, false);
+        }
         auto glyph = _searchGlyph(text->font, ctx.p, doc, ctx.capScale);
         auto advance = glyph ? (glyph->width + doc.tracking) * ctx.capScale : 0.0f;
 
         if (*ctx.p == ' ') {
             // if next word overflows the box, break at this space
-            if (doc.bbox.size.x > 0.0f && (ctx.cursor.x + advance + _nextWordWidth(text, doc, ctx.p + 1)) * ctx.scale >= doc.bbox.size.x) {
+            if (doc.bbox.size.x > 0.0f && (ctx.cursor.x + advance + _textWidth(text, doc, ctx.p + 1, true)) * ctx.scale >= doc.bbox.size.x) {
                 ++ctx.p;
                 lineWrapped = true;
                 continue;
@@ -1337,7 +1403,7 @@ void LottieBuilder::updateLocalFont(LottieLayer* layer, float frameNo, LottieTex
                 ctx.lineScene->translate(ctx.cursor.x, ctx.cursor.y);
             }
             auto shape = textShape(text, frameNo, doc, glyph, ctx);
-            if (!updateTextRange(text, frameNo, shape, doc, ctx)) _commit(glyph, shape, ctx);
+            if (!updateTextRange(text, frameNo, shape, doc, ctx, glyph->width)) _commit(glyph, shape, ctx);
             ctx.cursor.x += advance;
             ctx.p += glyph->len;
             ctx.idx += glyph->len;
@@ -1375,10 +1441,9 @@ void LottieBuilder::updateMasks(LottieLayer* layer, float frameNo)
         layer->scene = scene;
     }
 
-    Shape* pShape = nullptr;
-    MaskMethod pMethod;
-    uint8_t pOpacity;
-
+    Scene* combined = nullptr;
+    auto compMethod = MaskMethod::Alpha;
+    auto masked = false;
     for (auto mask : layer->masks) {
         if (mask->method == MaskMethod::None) continue;
 
@@ -1386,24 +1451,43 @@ void LottieBuilder::updateMasks(LottieLayer* layer, float frameNo)
         auto opacity = mask->opacity(frameNo);
         auto expand = mask->expand(frameNo);
 
-        //the first mask
-        if (!pShape) {
-            pShape = layer->pooling();
-            to<ShapeImpl>(pShape)->reset();
-            auto compMethod = (method == MaskMethod::Subtract || method == MaskMethod::InvAlpha) ? MaskMethod::InvAlpha : MaskMethod::Alpha;
-            //Cheaper. Replace the masking with a clipper
-            if (!layer->effect && layer->masks.count == 1 && compMethod == MaskMethod::Alpha) {
-                layer->scene->opacity(MULTIPLY(layer->scene->opacity(), opacity));
-                layer->scene->clip(pShape);
+        auto pShape = layer->pooling();
+        to<ShapeImpl>(pShape)->reset();
+        if (!combined) {
+            if (method == MaskMethod::Subtract || method == MaskMethod::InvAlpha) compMethod = MaskMethod::InvAlpha;
+            if (layer->masks.count == 1) {
+                if (!layer->effect && compMethod == MaskMethod::Alpha) {
+                    layer->scene->opacity(MULTIPLY(layer->scene->opacity(), opacity));
+                    layer->scene->clip(pShape);
+                } else layer->scene->mask(pShape, compMethod);
             } else {
-                layer->scene->mask(pShape, compMethod);
+                combined = Scene::gen();
+                combined->add(pShape);
             }
-        //Chain mask composition
-        } else if (pMethod != method || pOpacity != opacity || (method != MaskMethod::Subtract && method != MaskMethod::Difference)) {
-            auto shape = layer->pooling();
-            to<ShapeImpl>(shape)->reset();
-            pShape->mask(shape, method);
-            pShape = shape;
+        } else {
+            //Apply each operation to the accumulated coverage, in file order.
+            if (masked) {
+                auto scene = Scene::gen();
+                scene->add(combined);
+                combined = scene;
+            }
+            // Store the complement while the first mask is subtractive.
+            // (!A & B) is B minus A, so switch back to ordinary coverage.
+            if (compMethod == MaskMethod::InvAlpha) {
+                if (method == MaskMethod::Subtract) method = MaskMethod::Add;
+                else if (method == MaskMethod::Add) method = MaskMethod::Subtract;
+                else if (method == MaskMethod::Intersect) {
+                    pShape->mask(combined, MaskMethod::InvAlpha);
+                    combined = Scene::gen();
+                    compMethod = MaskMethod::Alpha;
+                    method = MaskMethod::Add;
+                }
+            }
+            masked = method != MaskMethod::Add;
+            if (!masked) combined->add(pShape);
+            else if (method == MaskMethod::Subtract) combined->mask(pShape, MaskMethod::InvAlpha);
+            else if (method == MaskMethod::Intersect) combined->mask(pShape, MaskMethod::Alpha);
+            else combined->mask(pShape, method);
         }
 
         pShape->fill(255, 255, 255, opacity);
@@ -1418,9 +1502,8 @@ void LottieBuilder::updateMasks(LottieLayer* layer, float frameNo)
             auto offset = LottieOffsetModifier(expand);
             mask->pathset(frameNo, to<ShapeImpl>(pShape)->rs.path, nullptr, tween, exps, &offset);
         }
-        pOpacity = opacity;
-        pMethod = method;
     }
+    if (combined) layer->scene->mask(combined, compMethod);
 }
 
 
@@ -1785,6 +1868,8 @@ bool LottieBuilder::update(LottieComposition* comp, float frameNo)
 
     curRev = ++revCnt;
 
+    if (exps && comp->expressions) prepareExpressions(comp->root, frameNo);
+
     //update children layers
     ARRAY_REVERSE_FOREACH(child, comp->root->children) {
         auto layer = static_cast<LottieLayer*>(*child);
@@ -1799,6 +1884,7 @@ void LottieBuilder::build(LottieComposition* comp)
 {
     if (!comp) return;
 
+    comp->builder = this;
     comp->root->scene = Scene::gen();
 
     _buildComposition(comp, comp->root);

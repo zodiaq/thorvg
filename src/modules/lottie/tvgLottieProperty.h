@@ -30,6 +30,7 @@
 #include "tvgLottieTween.h"
 
 struct LottieLayer;
+struct LottieFxCustom;
 struct LottieObject;
 struct LottieProperty;
 
@@ -70,7 +71,7 @@ struct LottieVectorFrame
         if (interpolator) t = interpolator->map(t);
         if (hasTangent) {
             Bezier bz = {value, value + outTangent, next->value + inTangent, next->value};
-            return bz.at(bz.atApprox(t * length, length));
+            return bz.at(bz.at(t * length, length));
         } else {
             return tvg::lerp(value, next->value, t);
         }
@@ -86,14 +87,14 @@ struct LottieVectorFrame
         auto t = (frameNo - no) / (next->no - no);
         if (interpolator) t = interpolator->map(t);
         Bezier bz = {value, value + outTangent, next->value + inTangent, next->value};
-        t = bz.atApprox(t * length, length);
+        t = bz.at(t * length, length);
         return bz.angle(t >= 1.0f ? 0.99f : (t <= 0.0f ? 0.01f : t));
     }
 
     void prepare(LottieVectorFrame* next)
     {
         Bezier bz = {value, value + outTangent, next->value + inTangent, next->value};
-        length = bz.lengthApprox();
+        length = bz.length();
     }
 };
 
@@ -104,6 +105,11 @@ struct LottieExpression
     LottieLayer* layer;
     LottieObject* object;
     LottieProperty* property;
+    LottieFxCustom* effect = nullptr;
+    LottieExpression* dependency = nullptr;
+    uint32_t revision = 0;
+    float result = 0.0f;
+    bool evaluating = false;
     bool disabled = false;
 
     LottieExpression() {}
@@ -115,6 +121,7 @@ struct LottieExpression
         layer = rhs->layer;
         object = rhs->object;
         property = rhs->property;
+        effect = rhs->effect;
         disabled = rhs->disabled;
     }
 
@@ -140,7 +147,8 @@ struct LottieProperty
         ColorStop,
         TextDoc,
         Image,
-        Scalar3
+        Scalar3,
+        Time
     };
     enum class Loop : uint8_t {None = 0, InCycle = 1, InPingPong, InOffset, InContinue, OutCycle, OutPingPong, OutOffset, OutContinue};
 
@@ -491,6 +499,17 @@ struct LottieAsset : LottieProperty, AssetSrc
     void copy(LottieAsset& rhs, bool shallow = true);
 };
 
+//Time remapping determines visibility and hold-key boundaries in nested compositions.
+template<>
+inline double LottieScalarFrame<double>::interpolate(LottieScalarFrame* next, float frameNo)
+{
+    if (interpolator == &LottieInterpolator::holdInterpolator) return value;
+    auto t = static_cast<double>(frameNo - no) / static_cast<double>(next->no - no);
+    if (interpolator && !static_cast<LottieInterpolator*>(interpolator)->p.linear) t = interpolator->map(static_cast<float>(t));
+    return value + (next->value - value) * t;
+}
+
+using LottieTime = LottieGenericProperty<LottieScalarFrame<double>, double, LottieProperty::Type::Time>;
 using LottieFloat = LottieGenericProperty<LottieScalarFrame<float>, float, LottieProperty::Type::Float>;
 using LottieInteger = LottieGenericProperty<LottieScalarFrame<int8_t>, int8_t, LottieProperty::Type::Integer>;
 using LottieScalar = LottieGenericProperty<LottieScalarFrame<Point>, Point, LottieProperty::Type::Scalar>;

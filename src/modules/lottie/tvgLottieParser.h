@@ -25,7 +25,19 @@
 
 #include "tvgCommon.h"
 #include "tvgLottieParserHandler.h"
-#include "tvgLottieProperty.h"
+#include "tvgLottieModel.h"
+
+#ifdef THORVG_LOTTIE_EXPRESSIONS_SUPPORT
+struct LottieFootage : LottieObject
+{
+    AssetSrc src;
+    rapidjson::Document data;
+
+    LottieFootage() : LottieObject(LottieObject::Footage) {}
+
+    void load(char* json);
+};
+#endif
 
 struct LottieParser : LookaheadParserHandler
 {
@@ -60,12 +72,14 @@ private:
     void getExpression(char* code, LottieComposition* comp, LottieLayer* layer, LottieObject* object, LottieProperty* property);
     void getInterpolatorPoint(Point& pt);
     void getPathSet(LottiePath* obj, LottiePathSet& path);
+    float getFrameBoundary();
     void getLayerSize(float& val);
     bool getValue(TextDocument& doc);
     bool getValue(PathSet& path);
     bool getValue(Array<Point>& pts);
     bool getValue(ColorStop& color);
     bool getValue(float& val);
+    bool getValue(double& val);
     bool getValue(uint8_t& val);
     bool getValue(int8_t& val);
     bool getValue(RGB32& color);

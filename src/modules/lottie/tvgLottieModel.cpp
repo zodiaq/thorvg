@@ -216,14 +216,18 @@ float LottieTextRange::factor(float frameNo, float totalLen, float idx)
     auto start = this->start(frameNo) + offset;
     auto end = this->end(frameNo) + offset;
 
-    if (random > 0) {
-        auto range = end - start;
-        auto len = (rangeUnit == Unit::Percent) ? 100.0f : totalLen;
-        auto span = int(len - range);
-        if (span != 0) {
-            start = static_cast<float>(random % span);
-            end = start + range;
+    //Randomize the selector indices once, keeping the same order across frames.
+    if (random && idx >= 0.0f && idx < totalLen) {
+        auto count = static_cast<uint32_t>(totalLen);
+        if (order.count != count) {
+            order.clear();
+            order.reserve(count);
+            for (uint32_t i = 0; i < count; ++i) {
+                order.push(i);
+                std::swap(order[i], order[rand() % (i + 1)]);
+            }
         }
+        idx = static_cast<float>(order[static_cast<uint32_t>(idx)]);
     }
 
     auto divisor = (rangeUnit == Unit::Percent) ? (100.0f / totalLen) : 1.0f;
@@ -605,8 +609,14 @@ void LottieGroup::prepare()
 
 float LottieRootLayer::remap(LottieComposition* comp, float frameNo, LottieExpressions* exp)
 {
-    if (timeRemap.frames || timeRemap.value >= 0.0f) return comp->frameAtTime(timeRemap(frameNo, exp));
-    return (frameNo - startFrame) / timeStretch;
+    double local;
+    if (timeRemap.frames || timeRemap.value >= 0.0) {
+        local = std::max(0.0, timeRemap(frameNo, exp) * static_cast<double>(comp->frameRate));
+    } else local = (static_cast<double>(frameNo) - startFrame) / static_cast<double>(timeStretch);
+
+    //Keep a sample just before a hold key on the same side of that key.
+    auto frame = static_cast<float>(local);
+    return static_cast<double>(frame) > local ? nextafterf(frame, -INFINITY) : frame;
 }
 
 LottieLayer* LottieRootLayer::layerById(unsigned long id)

@@ -68,10 +68,10 @@ int LookaheadParserHandler::getInt()
 }
 
 
-float LookaheadParserHandler::getFloat()
+double LookaheadParserHandler::getDouble()
 {
     if (state == kHasNumber) {
-        auto result = val.GetFloat();
+        auto result = val.GetDouble();
         parseNext();
         return result;
     }

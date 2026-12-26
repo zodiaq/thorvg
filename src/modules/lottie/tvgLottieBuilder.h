@@ -54,7 +54,8 @@ struct RenderText
     int line = 0, space = 0, idx = 0;
     float lineSpace = 0.0f, totalLineSpace = 0.0f;
     char *p;  //current processing character
-    int nChars;
+    int nChars, nSpaces = 0;
+    float lineWidth = 0.0f;
     float scale;
     Scene* textScene;
     Scene* lineScene;
@@ -64,6 +65,11 @@ struct RenderText
 
     RenderText(LottieText* text, const TextDocument& doc) : p(doc.text), nChars(strlen(p)), scale(doc.size), textScene(Scene::gen()), lineScene(Scene::gen())
     {
+        if (!text->ranges.empty()) {
+            for (auto c = p; *c; ++c) {
+                if (*c == ' ') ++nSpaces;
+            }
+        }
     }
 
     ~RenderText()
@@ -169,6 +175,8 @@ struct LottieBuilder
         LottieExpressions::retrieve(exps);
     }
 
+    uint32_t revision() const { return curRev; }
+
     bool expressions()
     {
         return exps ? true : false;
@@ -176,6 +184,7 @@ struct LottieBuilder
 
     bool update(LottieComposition* comp, float progress);
     void build(LottieComposition* comp);
+    const Matrix& layerMatrix(LottieLayer* layer, float frameNo);
 
     const AssetResolver* resolver = nullptr;  //do not free this
     AudioResolver audioResolver;
@@ -202,10 +211,11 @@ private:
     void updateImage(LottieLayer* layer, float frameNo);
     void updateURLFont(LottieLayer* layer, float frameNo, LottieText* text, const TextDocument& doc);
     void updateLocalFont(LottieLayer* layer, float frameNo, LottieText* text, const TextDocument& doc);
-    bool updateTextRange(LottieText* text, float frameNo, Shape* shape, const TextDocument& doc, RenderText& ctx);
+    bool updateTextRange(LottieText* text, float frameNo, Shape* shape, const TextDocument& doc, RenderText& ctx, float width);
     void updateText(LottieLayer* layer, float frameNo);
     void updateMasks(LottieLayer* layer, float frameNo);
     void updateTransform(LottieLayer* layer, float frameNo);
+    void prepareExpressions(LottieRootLayer* root, float frameNo);
     void updateChildren(LottieGroup* parent, float frameNo, Inlist<RenderContext>& contexts);
     void updateGroup(LottieGroup* parent, LottieObject** child, float frameNo, Inlist<RenderContext>& pcontexts, RenderContext* ctx);
     void updateTransform(LottieGroup* parent, LottieObject** child, float frameNo, Inlist<RenderContext>& contexts, RenderContext* ctx);
