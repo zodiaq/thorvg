@@ -169,6 +169,8 @@ struct LottieBuilder
         LottieExpressions::retrieve(exps);
     }
 
+    uint32_t revision() const { return curRev; }
+
     bool expressions()
     {
         return exps ? true : false;

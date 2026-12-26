@@ -30,6 +30,7 @@
 #include "tvgLottieTween.h"
 
 struct LottieLayer;
+struct LottieFxCustom;
 struct LottieObject;
 struct LottieProperty;
 
@@ -104,6 +105,11 @@ struct LottieExpression
     LottieLayer* layer;
     LottieObject* object;
     LottieProperty* property;
+    LottieFxCustom* effect = nullptr;
+    LottieExpression* dependency = nullptr;
+    uint32_t revision = 0;
+    float result = 0.0f;
+    bool evaluating = false;
     bool disabled = false;
 
     LottieExpression() {}
@@ -115,6 +121,7 @@ struct LottieExpression
         layer = rhs->layer;
         object = rhs->object;
         property = rhs->property;
+        effect = rhs->effect;
         disabled = rhs->disabled;
     }
 

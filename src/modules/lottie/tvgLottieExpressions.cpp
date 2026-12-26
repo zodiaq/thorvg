@@ -134,11 +134,11 @@ static float _rand()
 }
 
 
-static jerry_value_t _number(float value)
+static jerry_value_t _number(float value, bool boxed = false)
 {
     //OPTIMIZE: used a typed buffer instead of a object hash
-    auto obj = jerry_object();
     auto val = jerry_number(value);
+    auto obj = boxed ? jerry_value_to_object(val) : jerry_object();
     jerry_object_set_index(obj, 0, val);
     jerry_object_set_sz(obj, EXP_VALUE, val);
     jerry_value_free(val);
@@ -202,7 +202,7 @@ static bool _number(jerry_value_t obj, Point& out)
 // TODO: may need to replace with _number(jerry_value_t obj, Point& out)
 static float _number(jerry_value_t obj)
 {
-    if (jerry_value_is_number(obj)) return jerry_value_as_number(obj);
+    if (!jerry_value_is_object(obj)) return jerry_value_as_number(obj);
 
     auto val = jerry_object_get_index(obj, 0);
     auto ret = jerry_value_as_number(val);
@@ -215,7 +215,7 @@ static Point _point2d(jerry_value_t obj)
 {
     auto v1 = jerry_object_get_index(obj, 0);
     auto v2 = jerry_object_get_index(obj, 1);
-    Point pt = {jerry_value_as_number(v1), jerry_value_as_number(v2)};
+    Point pt = {_number(v1), _number(v2)};
     jerry_value_free(v1);
     jerry_value_free(v2);
     return pt;
@@ -443,10 +443,20 @@ static jerry_value_t _effectProperty(const jerry_call_info_t* info, const jerry_
 {
     auto data = static_cast<ExpContent*>(jerry_object_get_native_ptr(info->function, &freeCb));
     auto name = _name(args[0]);
-    auto property = static_cast<LottieFxCustom*>(data->effect)->property(name);
+    if (!name) return jerry_undefined();
+    auto prop = static_cast<LottieFxCustom*>(data->effect)->property(name);
     tvg::free(name);
 
-    if (!property) return jerry_undefined();
+    if (!prop) return jerry_undefined();
+    auto property = prop->property;
+    if (property->type == LottieProperty::Type::Float && property->exp) {
+        auto slider = property->exp;
+        if (slider->revision == slider->comp->builder->revision()) return _number(slider->result, true);
+        // A cycle reads the underlying keyframe instead of the previous frame.
+        if (data->exp->evaluating && !slider->evaluating && !slider->disabled) data->exp->dependency = slider;
+        return _number((*static_cast<LottieFloat*>(property))(data->frameNo), true);
+    }
+    if (data->exp->effect && property->type == LottieProperty::Type::Integer) return jerry_number((*static_cast<LottieInteger*>(property))(data->frameNo));
     return _buildValue(data->frameNo, property);
 }
 
@@ -941,6 +951,11 @@ static jerry_value_t _propertyGroup(const jerry_call_info_t* info, const jerry_v
 
     //intermediate group
     if (level == 1) {
+        if (data->exp->effect) {
+            auto group = jerry_function_external(_effectProperty);
+            jerry_object_set_native_ptr(group, &freeCb, _expcontent(data->exp, data->frameNo, data->exp->effect));
+            return group;
+        }
         auto group = jerry_function_external(_property);
         jerry_object_set_native_ptr(group, &freeCb, _expcontent(data));
         return group;
@@ -1138,7 +1153,12 @@ static jerry_value_t _loopOut(const jerry_call_info_t* info, const jerry_value_t
     auto data = static_cast<ExpContent*>(jerry_object_get_native_ptr(info->function, &freeCb));
     auto mode = static_cast<LottieProperty::Loop>((int) _loopCommon(args, argsCnt) + LOOP_OUT_OFFSET);
     auto key = (argsCnt > 1) ? jerry_value_as_int32(args[1]) : 0;
-    return _buildValue(data->exp->property->loop(data->frameNo, key, mode, data->exp->layer->outPoint), data->exp->property);
+    auto property = data->exp->property;
+    auto count = property->frameCnt();
+    if (count < 2 || key < 0 || static_cast<uint32_t>(key) >= count || data->frameNo <= property->frameNo(count - 1)) {
+        return _buildValue(data->frameNo, property);
+    }
+    return _buildValue(property->loop(data->frameNo, key, mode, data->exp->layer->outPoint), property);
 }
 
 
@@ -1528,6 +1548,34 @@ jerry_value_t LottieExpressions::evaluate(float frameNo, LottieExpression* exp)
 {
     if (exp->disabled) return jerry_undefined();
 
+    // JerryScript shares the layer and property globals. Finish a missing
+    // slider outside the caller's evaluation, then rebuild the caller's scope.
+    Array<LottieExpression*> callers;
+    while (true) {
+        exp->evaluating = true;
+        auto value = run(frameNo, exp);
+        if (exp->dependency) {
+            jerry_value_free(value);
+            callers.push(exp);
+            exp = exp->dependency;
+            continue;
+        }
+        exp->evaluating = false;
+        if (callers.empty()) return value;
+        if (!jerry_value_is_undefined(value)) {
+            exp->result = toFloat(value);
+            exp->revision = exp->comp->builder->revision();
+        } else exp->disabled = true;
+        jerry_value_free(value);
+        exp = callers.last();
+        exp->dependency = nullptr;
+        callers.pop();
+    }
+}
+
+
+jerry_value_t LottieExpressions::run(float frameNo, LottieExpression* exp)
+{
     auto& context = this->context();
 
     buildGlobal(context, frameNo, exp);
@@ -1555,6 +1603,10 @@ jerry_value_t LottieExpressions::evaluate(float frameNo, LottieExpression* exp)
     //evaluate the code
     auto eval = jerry_eval((jerry_char_t *) exp->code, strlen(exp->code), JERRY_PARSE_NO_OPTS);
 
+    if (exp->dependency) {
+        jerry_value_free(eval);
+        return jerry_undefined();
+    }
     if (jerry_value_is_exception(eval)) {
         TVGERR("LOTTIE", "Failed to dispatch the expressions!");
         jerry_value_free(eval);
