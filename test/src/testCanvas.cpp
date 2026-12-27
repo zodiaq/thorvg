@@ -57,6 +57,46 @@ TEST_CASE("Basic Creation", "[tvgSwCanvas]")
     REQUIRE(Initializer::term() == Result::Success);
 }
 
+TEST_CASE("Fractional rectangles match general path coverage", "[tvgSwCanvas]")
+{
+    REQUIRE(Initializer::init() == Result::Success);
+    auto render = [](float x, float y, float w, float h, bool cw, bool general) {
+        vector<uint32_t> pixels(16 * 16);
+        auto canvas = unique_ptr<SwCanvas>(SwCanvas::gen());
+        REQUIRE(canvas->target(pixels.data(), 16, 16, 16, ColorSpace::ARGB8888) == Result::Success);
+        auto shape = Shape::gen();
+        if (general) {
+            // Split the top edge so the reference uses the path rasterizer.
+            REQUIRE(shape->moveTo(x + w * 0.5f, y) == Result::Success);
+            auto a = cw ? x + w : x;
+            auto b = cw ? x : x + w;
+            REQUIRE(shape->lineTo(a, y) == Result::Success);
+            REQUIRE(shape->lineTo(a, y + h) == Result::Success);
+            REQUIRE(shape->lineTo(b, y + h) == Result::Success);
+            REQUIRE(shape->lineTo(b, y) == Result::Success);
+            REQUIRE(shape->close() == Result::Success);
+        } else {
+            REQUIRE(shape->appendRect(x, y, w, h, 0, 0, cw) == Result::Success);
+        }
+        REQUIRE(shape->fill(210, 170, 45, 255) == Result::Success);
+        REQUIRE(canvas->add(shape) == Result::Success);
+        REQUIRE(canvas->draw(true) == Result::Success);
+        REQUIRE(canvas->sync() == Result::Success);
+        return pixels;
+    };
+    for (bool cw : {true, false}) {
+        auto check = [&](float x, float y, float w, float h) {
+            REQUIRE(render(x, y, w, h, cw, false) == render(x, y, w, h, cw, true));
+        };
+        check(1.015625f, 2.046875f, 7.5f, 5.25f);
+        check(-2.25f, 0.25f, 12.5f, 19.0f);
+        check(15.75f, 15.5f, 3.0f, 4.0f);
+        check(4.5f, 6.25f, 1.0f, 1.0f);
+        check(2.0f, 2.25f, 5.0f, 7.75f);
+    }
+    REQUIRE(Initializer::term() == Result::Success);
+}
+
 TEST_CASE("Target Buffer", "[tvgSwCanvas]")
 {
     REQUIRE(Initializer::init() == Result::Success);

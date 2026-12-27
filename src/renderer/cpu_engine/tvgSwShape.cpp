@@ -306,8 +306,6 @@ static bool _axisAlignedRect(const SwOutline* outline)
     auto pt2 = outline->out.data + 1;
     auto pt3 = outline->out.data + 2;
     auto pt4 = outline->out.data + 3;
-    // Integer spans cannot represent partial pixel coverage at a rectangle edge.
-    if ((pt1->x | pt1->y | pt3->x | pt3->y) & 63) return false;
 
     auto a = SwPoint{pt1->x, pt3->y};
     auto b = SwPoint{pt3->x, pt1->y};
@@ -315,6 +313,49 @@ static bool _axisAlignedRect(const SwOutline* outline)
     if ((*pt2 == a && *pt4 == b) || (*pt2 == b && *pt4 == a)) return true;
 
     return false;
+}
+
+// Emit at most three spans per row directly from the 26.6 rectangle.
+static SwRle* _rectRle(SwRle* rle, const SwPoint* pts, const RenderRegion& box)
+{
+    if (!rle) rle = new SwRle;
+    auto& spans = rle->spans;
+    spans.clear();
+
+    auto left = std::max<int64_t>(std::min(pts[0].x, pts[2].x), int64_t(box.xMin) * 64);
+    auto top = std::max<int64_t>(std::min(pts[0].y, pts[2].y), int64_t(box.yMin) * 64);
+    auto right = std::min<int64_t>(std::max(pts[0].x, pts[2].x), int64_t(box.xMax) * 64);
+    auto bottom = std::min<int64_t>(std::max(pts[0].y, pts[2].y), int64_t(box.yMax) * 64);
+    if (left >= right || top >= bottom) return rle;
+
+    auto x = int32_t(left >> 6);
+    auto end = int32_t(right >> 6);
+    auto y = int32_t(top >> 6);
+    auto last = int32_t((bottom - 1) >> 6);
+    auto inner = int32_t((left + 63) >> 6);
+    auto firstWidth = int32_t(std::min(right, int64_t(inner) * 64) - left);
+    auto lastWidth = end < inner ? 0 : int32_t(right & 63);
+    // The general rasterizer shifts signed area before taking its magnitude.
+    auto clockwise = (pts[0].x < pts[2].x) == (pts[0].y < pts[2].y);
+    if (pts[0].x == pts[1].x) clockwise = !clockwise;
+    auto bias = clockwise ? 15 : 0;
+    spans.reserve(uint32_t(last - y + 1) * (1u + (firstWidth != 0) + (lastWidth != 0)));
+    auto row = [&](int32_t height) {
+        auto edge = [&](int32_t pos, int32_t width) {
+            auto alpha = (height * width + bias) >> 4;
+            if (alpha) spans.next() = {pos, y, 1, uint8_t(alpha)};
+        };
+        if (firstWidth) edge(x, firstWidth);
+        if (end > inner) spans.next() = {inner, y, end - inner, uint8_t(std::min(255, height * 4))};
+        if (lastWidth) edge(end, lastWidth);
+    };
+    if (top & 63) {
+        row(int32_t(std::min(bottom - top, 64 - (top & 63))));
+        ++y;
+    }
+    for (; y < (bottom >> 6); ++y) row(64);
+    if (y <= last) row(int32_t(bottom & 63));
+    return rle;
 }
 
 static SwOutline* _genOutline(const RenderShape* rshape, SwMpool* mpool, unsigned tid, bool trimmed = false)
@@ -349,14 +390,21 @@ bool shapeGenRle(SwShape& shape, const RenderShape* rshape, const Matrix& transf
     utilExport(outline, transform, bbox);
 
     shape.outline = outline;
-    shape.fastTrack = !composite && (bbox.max.x - bbox.min.x >= 1.0f) && (bbox.max.y - bbox.min.y >= 1.0f) && _axisAlignedRect(outline);
+    auto rect = !composite && (bbox.max.x - bbox.min.x >= 1.0f) && (bbox.max.y - bbox.min.y >= 1.0f) && _axisAlignedRect(outline);
 
+    auto pts = outline->out.data;
+    shape.fastTrack = rect && !((pts[0].x | pts[0].y | pts[2].x | pts[2].y) & 63);
     if (!utilBBox(bbox, clipBox, renderBox, shape.fastTrack)) return false;
     shape.bbox = renderBox;
 
     if (shape.fastTrack) return true;
 
-    shape.rle = rleRender(shape.rle, outline, renderBox, mpool, tid, antiAlias);
+    if (rect && antiAlias && outline->path->cmds[0] == PathCommand::MoveTo &&
+        (outline->path->cmds[4] == PathCommand::Close || pts[4] == pts[0])) {
+        shape.rle = _rectRle(shape.rle, pts, renderBox);
+    } else {
+        shape.rle = rleRender(shape.rle, outline, renderBox, mpool, tid, antiAlias);
+    }
     return shape.rle ? true : false;
 }
 
