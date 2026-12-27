@@ -1389,6 +1389,23 @@ void LottieParser::parseText(Array<LottieObject*>& parent)
         else if (KEY_AS("p")) parseTextFollowPath(text);
         else skip();
     }
+    // Assign random ranges in document order, not in the order layers become visible.
+    for (auto range : text->ranges) {
+        if (!range->random) continue;
+#ifndef THORVG_LOTTIE_TEXT_SEED
+        if (!seeded) {
+            textSeed = static_cast<uint32_t>(rand());
+            seeded = true;
+        }
+#endif
+        range->randomState = textSeed;
+        auto str = text->doc(0.0f).text;
+        if (!str) continue;
+        for (; *str; ++str) {
+            if (range->based == LottieTextRange::CharsExcludingSpaces && *str == ' ') continue;
+            textSeed = textSeed * 1664525u + 1013904223u;
+        }
+    }
     parent.push(text);
 }
 

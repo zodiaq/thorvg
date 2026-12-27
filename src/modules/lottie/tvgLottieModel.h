@@ -375,6 +375,8 @@ struct LottieTextRange : LottieObject
     Shape shape = Square;
     Unit rangeUnit = Percent;
     Array<uint32_t> order;
+    uint32_t randomState = 0;
+    void shuffle(uint32_t count);
     bool random = false;
     bool expressible = false;
 

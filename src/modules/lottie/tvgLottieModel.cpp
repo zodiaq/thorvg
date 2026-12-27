@@ -210,6 +210,37 @@ void LottieSlot::apply(LottieProperty* prop, bool byDefault)
 /* LottieTextRange                                                      */
 /************************************************************************/
 
+void LottieTextRange::shuffle(uint32_t count)
+{
+    // Select the k-th unused index, as in the SVG selector's ordered splice.
+    // A Fenwick tree avoids quadratic shifts for long text.
+    Array<uint32_t> remaining;
+    remaining.reserve(count + 1);
+    remaining.push(0);
+    for (uint32_t i = 1; i <= count; ++i) remaining.push(i & -i);
+
+    order.clear();
+    order.reserve(count);
+    auto state = randomState;
+    uint32_t top = 1;
+    while (top <= count / 2) top <<= 1;
+    for (auto left = count; left; --left) {
+        state = state * 1664525u + 1013904223u;
+        auto rank = static_cast<uint32_t>((uint64_t(state) * left) >> 32);
+        uint32_t index = 0;
+        for (auto bit = top; bit; bit >>= 1) {
+            auto next = index + bit;
+            if (next <= count && remaining[next] <= rank) {
+                rank -= remaining[next];
+                index = next;
+            }
+        }
+        order.push(index);
+        for (auto n = index + 1; n <= count; n += n & -n) --remaining[n];
+    }
+}
+
+
 float LottieTextRange::factor(float frameNo, float totalLen, float idx)
 {
     auto offset = this->offset(frameNo);
@@ -219,14 +250,7 @@ float LottieTextRange::factor(float frameNo, float totalLen, float idx)
     //Randomize the selector indices once, keeping the same order across frames.
     if (random && idx >= 0.0f && idx < totalLen) {
         auto count = static_cast<uint32_t>(totalLen);
-        if (order.count != count) {
-            order.clear();
-            order.reserve(count);
-            for (uint32_t i = 0; i < count; ++i) {
-                order.push(i);
-                std::swap(order[i], order[rand() % (i + 1)]);
-            }
-        }
+        if (order.count != count) shuffle(count);
         idx = static_cast<float>(order[static_cast<uint32_t>(idx)]);
     }
 

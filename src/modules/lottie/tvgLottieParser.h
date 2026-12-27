@@ -63,6 +63,13 @@ public:
     bool expressions = false;            //support expressions?
 
 private:
+    // Local to this composition. A host may opt into a reproducible selector stream.
+#ifdef THORVG_LOTTIE_TEXT_SEED
+    uint32_t textSeed = THORVG_LOTTIE_TEXT_SEED;
+#else
+    uint32_t textSeed = 0;
+    bool seeded = false;
+#endif
     RGB32 getColor(const char *str);
     FillRule getFillRule();
     MaskMethod getMaskMethod(bool inversed);
