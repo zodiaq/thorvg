@@ -296,7 +296,6 @@ static SwOutline* _genDashOutline(const RenderShape* rshape, SwMpool* mpool, uns
 static bool _axisAlignedRect(const SwOutline* outline)
 {
     auto& path = *outline->path;
-    // TODO: We can return false if the coordinates have a fractional part, for smoother rectangle movement
     if (path.cmds.count != 5 || (path.cmds[0] != PathCommand::MoveTo && path.cmds[0] != PathCommand::LineTo)) return false;
     for (uint32_t i = 1; i < 4; ++i) {
         if (path.cmds[i] != PathCommand::LineTo) return false;
@@ -307,6 +306,8 @@ static bool _axisAlignedRect(const SwOutline* outline)
     auto pt2 = outline->out.data + 1;
     auto pt3 = outline->out.data + 2;
     auto pt4 = outline->out.data + 3;
+    // Integer spans cannot represent partial pixel coverage at a rectangle edge.
+    if ((pt1->x | pt1->y | pt3->x | pt3->y) & 63) return false;
 
     auto a = SwPoint{pt1->x, pt3->y};
     auto b = SwPoint{pt3->x, pt1->y};

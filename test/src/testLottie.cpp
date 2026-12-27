@@ -52,6 +52,23 @@ static vector<uint32_t> renderLottie(const char* json, float frame = 0.0f, const
     return buffer;
 }
 
+TEST_CASE("Lottie solids preserve fractional edge coverage", "[tvgLottie]")
+{
+    REQUIRE(Initializer::init() == Result::Success);
+    auto pixels = renderLottie(R"({
+        "w":32,"h":32,"ip":0,"op":2,"fr":30,
+        "layers":[{"ty":1,"ip":0,"op":2,"ks":{"o":{"k":100},"p":{"k":[0.5,0.25]}},
+                   "sw":16,"sh":16,"sc":"#ffffff"}]})");
+    auto alpha = [&](int x, int y) { return pixels[y * 32 + x] >> 24; };
+    REQUIRE(alpha(8, 8) == 255);
+    REQUIRE(alpha(17, 8) == 0);
+    REQUIRE(alpha(0, 8) == doctest::Approx(128).epsilon(0.02));
+    REQUIRE(alpha(16, 8) == doctest::Approx(128).epsilon(0.02));
+    REQUIRE(alpha(8, 0) == doctest::Approx(192).epsilon(0.02));
+    REQUIRE(alpha(8, 16) == doctest::Approx(64).epsilon(0.02));
+    REQUIRE(Initializer::term() == Result::Success);
+}
+
 TEST_CASE("Lottie legacy byte colors and closing cubic", "[tvgLottie]")
 {
     REQUIRE(Initializer::init() == Result::Success);
