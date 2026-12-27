@@ -24,6 +24,7 @@
 
 #include "jcontext.h"
 #include "js-parser.h"
+#include "lit-strings.h"
 #include "vm.h"
 
 /** \addtogroup ecma ECMA
@@ -56,6 +57,76 @@ ecma_op_eval (ecma_value_t source_code, /**< source code */
   return ecma_op_eval_chars_buffer ((void *) &source_code, parse_opts | ECMA_PARSE_HAS_SOURCE_VALUE);
 } /* ecma_op_eval */
 
+/* Keep the source beside the entry. Lottie can release its copy before the context. */
+struct ecma_eval_cache_entry_t
+{
+    ecma_eval_cache_entry_t* next_p;
+    ecma_compiled_code_t* bytecode_p;
+    size_t size;
+};
+
+static void
+ecma_eval_cache_free(ecma_eval_cache_entry_t* entry_p)
+{
+    ecma_bytecode_deref(entry_p->bytecode_p);
+    jmem_heap_free_block(entry_p, sizeof(*entry_p) + entry_p->size);
+}
+
+void ecma_eval_cache_clear(void)
+{
+    JERRY_DEFINE_CURRENT_CONTEXT();
+    for (auto& head_p : JERRY_CONTEXT(eval_cache)) {
+        while (head_p) {
+            auto* entry_p = head_p;
+            head_p = entry_p->next_p;
+            ecma_eval_cache_free(entry_p);
+        }
+    }
+}
+
+/* Only host expressions use this path. Direct eval depends on the caller's scope. */
+static ecma_compiled_code_t*
+ecma_eval_compile(parser_source_char_t* source_p)
+{
+    JERRY_DEFINE_CURRENT_CONTEXT();
+    /* Bound each chain independently so a long animation cannot evict the entire cache on every pass. */
+    auto& cache = JERRY_CONTEXT(eval_cache);
+    auto hash = lit_utf8_string_calc_hash(source_p->source_p, (lit_utf8_size_t)source_p->source_size);
+    auto& head_p = cache[hash % (sizeof(cache) / sizeof(cache[0]))];
+    auto** slot_p = &head_p;
+    unsigned count = 0;
+    while (auto* entry_p = *slot_p) {
+        if (entry_p->size == source_p->source_size
+            && memcmp(entry_p + 1, source_p->source_p, entry_p->size) == 0) {
+            /* vm_run_eval consumes one reference, including on exceptions. */
+            ecma_bytecode_ref(entry_p->bytecode_p);
+            return entry_p->bytecode_p;
+        }
+        if (++count == 4) {
+            *slot_p = NULL;
+            ecma_eval_cache_free(entry_p);
+            break;
+        }
+        slot_p = &entry_p->next_p;
+    }
+
+    auto* code_p = parser_parse_script(source_p, ECMA_PARSE_EVAL, NULL);
+    if (code_p) {
+        /* Allocation can flush the cache under memory pressure. */
+        auto* entry_p = (ecma_eval_cache_entry_t*)jmem_heap_alloc_block_null_on_error(
+            sizeof(ecma_eval_cache_entry_t) + source_p->source_size);
+        if (entry_p) {
+            memcpy(entry_p + 1, source_p->source_p, source_p->source_size);
+            entry_p->size = source_p->source_size;
+            entry_p->bytecode_p = code_p;
+            ecma_bytecode_ref(code_p);
+            entry_p->next_p = head_p;
+            head_p = entry_p;
+        }
+    }
+    return code_p;
+}
+
 /**
  * Perform 'eval' with code stored in continuous character buffer
  *
@@ -84,7 +155,12 @@ ecma_op_eval_chars_buffer (void *source_p, /**< source code */
 
   ECMA_CLEAR_LOCAL_PARSE_OPTS ();
 
-  ecma_compiled_code_t *bytecode_p = parser_parse_script (source_p, parse_opts, NULL);
+  auto* source = (parser_source_char_t*)source_p;
+  /* Tagged templates require fresh template objects on each eval. */
+  bool cacheable = parse_opts == ECMA_PARSE_EVAL && source->source_size
+      && !memchr(source->source_p, '`', source->source_size);
+  ecma_compiled_code_t* bytecode_p = cacheable ? ecma_eval_compile(source)
+                                               : parser_parse_script(source_p, parse_opts, NULL);
 
   if (JERRY_UNLIKELY (bytecode_p == NULL))
   {

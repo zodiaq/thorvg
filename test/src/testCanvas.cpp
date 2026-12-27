@@ -77,6 +77,30 @@ TEST_CASE("Target Buffer", "[tvgSwCanvas]")
     REQUIRE(Initializer::term() == Result::Success);
 }
 
+TEST_CASE("Solid spans preserve row padding", "[tvgSwCanvas]")
+{
+    REQUIRE(Initializer::init() == Result::Success);
+    for (uint32_t width : {7u, 8u, 9u, 31u, 32u, 33u, 47u, 65u}) {
+        auto stride = width + 1;
+        vector<uint32_t> pixels(stride * 2, 0xdeadbeef);
+        auto canvas = unique_ptr<SwCanvas>(SwCanvas::gen());
+        REQUIRE(canvas->target(pixels.data(), stride, width, 2, ColorSpace::ARGB8888) == Result::Success);
+        auto rect = Shape::gen();
+        rect->appendRect(0, 0, width, 1);
+        rect->fill(255, 0, 0);
+        REQUIRE(canvas->add(rect) == Result::Success);
+        REQUIRE(canvas->draw(true) == Result::Success);
+        REQUIRE(canvas->sync() == Result::Success);
+        for (uint32_t x = 0; x < width; ++x) {
+            REQUIRE(pixels[x] == 0xffff0000);
+            REQUIRE(pixels[stride + x] == 0);
+        }
+        REQUIRE(pixels[width] == 0xdeadbeef);
+        REQUIRE(pixels[stride + width] == 0xdeadbeef);
+    }
+    REQUIRE(Initializer::term() == Result::Success);
+}
+
 TEST_CASE("Pushing Paints", "[tvgSwCanvas]")
 {
     REQUIRE(Initializer::init() == Result::Success);

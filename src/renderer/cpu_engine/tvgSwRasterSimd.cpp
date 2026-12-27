@@ -30,8 +30,6 @@
 
 #include <immintrin.h>
 
-#define N_32BITS_IN_256REG 8
-
 static __m256i avxScalePixels(__m256i pixels, __m256i factors)
 {
     // Each 32-bit lane contains one pixel and a factor in [0, 256].
@@ -90,21 +88,22 @@ void avxRasterSolidPixels(uint32_t* dst, uint32_t* src, uint32_t len, uint8_t op
 void avxRasterSolidPixel32(uint32_t* dst, uint32_t val, uint32_t offset, int32_t len)
 {
     if (len <= 0) return;
-    // 1. calculate how many iterations we need to cover the length
-    uint32_t iterations = len / N_32BITS_IN_256REG;
-    uint32_t avxFilled = iterations * N_32BITS_IN_256REG;
-
-    // 2. set the beginning of the array
     dst += offset;
+    auto pixels = _mm256_set1_epi32(val);
+    int32_t i = 0;
 
-    // 3. fill the octets
-    for (uint32_t i = 0; i < iterations; ++i, dst += N_32BITS_IN_256REG) {
-        _mm256_storeu_si256((__m256i*)dst, _mm256_set1_epi32(val));
+    // Amortize loop control over four stores for large spans and canvas clears.
+    for (; i < (len & ~31); i += 32) {
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst + i), pixels);
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst + i + 8), pixels);
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst + i + 16), pixels);
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst + i + 24), pixels);
     }
-
-    // 4. fill leftovers (in the first step we have to set the pointer to the place where the avx job is done)
-    int32_t leftovers = len - avxFilled;
-    while (leftovers--) *dst++ = val;
+    for (; i < (len & ~7); i += 8) {
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst + i), pixels);
+    }
+    for (; i < len; ++i)
+        dst[i] = val;
 }
 
 bool avxRasterTranslucentRect(SwSurface* surface, const RenderRegion& bbox, const RenderColor& c)

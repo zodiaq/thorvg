@@ -1,1 +1,9 @@
-{"samples":[{"opacity":100,"visible":true,"label":"赤"}]}
+{
+    "samples": [
+        {
+            "opacity": 100,
+            "visible": true,
+            "label": "赤"
+        }
+    ]
+}

@@ -42,6 +42,7 @@ LottieCustomSlot::~LottieCustomSlot()
 bool LottieLoader::prepare()
 {
     LottieParser parser(content, dirName, builder.expressions());
+    parser.legacyColors = legacyColors;
     if (!parser.parse()) return false;
     {
         ScopedLock lock(key);
@@ -117,19 +118,8 @@ LottieLoader::~LottieLoader()
 
 Result LottieLoader::header()
 {
-    //A single thread doesn't need to perform intensive tasks.
-    if (TaskScheduler::threads() == 0) {
-        Loader::read();
-        if (prepare()) {
-            w = static_cast<float>(comp->w);
-            h = static_cast<float>(comp->h);
-            segmentEnd = frameCnt = comp->frameCnt();
-            frameRate = comp->frameRate;
-            return Result::Success;
-        }
-        return Result::InvalidArguments;
-    }
-
+    auto sync = TaskScheduler::threads() == 0;
+    legacyColors = false;
     //Quickly validate the given Lottie file without parsing in order to get the animation info.
     auto startFrame = 0.0f;
     auto endFrame = 0.0f;
@@ -168,6 +158,25 @@ Result LottieLoader::header()
         if (*v != ':') continue;
         ++v;
 
+        // Bodymovin switched shape colors from bytes to normalized values in 4.1.9.
+        if (len == 1 && *key == 'v') {
+            while (*v == ' ' || *v == '\t' || *v == '\n' || *v == '\r')
+                ++v;
+            if (*v == '"') {
+                char* end;
+                auto major = strtoul(v + 1, &end, 10);
+                if (*end == '.') {
+                    auto minor = strtoul(end + 1, &end, 10);
+                    if (*end == '.') {
+                        auto patch = strtoul(end + 1, &end, 10);
+                        legacyColors = major < 4 || (major == 4 && (minor < 1 || (minor == 1 && patch < 9)));
+                    }
+                }
+            }
+            if (sync) break;
+        }
+        if (sync) continue;
+
         float* field = nullptr;
         if (len == 2 && !strncmp(key, "fr", 2)) field = &frameRate;
         else if (len == 2 && !strncmp(key, "ip", 2)) field = &startFrame;
@@ -179,6 +188,18 @@ Result LottieLoader::header()
         char* e;
         *field = toFloat(v, &e);
         p = e;
+    }
+
+    if (sync) {
+        Loader::read();
+        if (prepare()) {
+            w = static_cast<float>(comp->w);
+            h = static_cast<float>(comp->h);
+            segmentEnd = frameCnt = comp->frameCnt();
+            frameRate = comp->frameRate;
+            return Result::Success;
+        }
+        return Result::InvalidArguments;
     }
 
     if (depth != 0) return Result::InvalidArguments;

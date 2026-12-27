@@ -175,7 +175,6 @@ static bool _update(LottieTransform* transform, float frameNo, Matrix& matrix, u
     return true;
 }
 
-
 const Matrix& LottieBuilder::layerMatrix(LottieLayer* layer, float frameNo)
 {
     // toComp() may run before its source is drawn. Avoid re-entering the
@@ -189,7 +188,6 @@ const Matrix& LottieBuilder::layerMatrix(LottieLayer* layer, float frameNo)
     updateTransform(layer, frameNo);
     return layer->cache.matrix;
 }
-
 
 void LottieBuilder::updateTransform(LottieLayer* layer, float frameNo)
 {
@@ -945,8 +943,7 @@ void LottieBuilder::updateChildren(LottieGroup* parent, float frameNo, Inlist<Re
     }
 }
 
-
-//An expression may read a controller before the reverse drawing pass visits it.
+// An expression may read a controller before the reverse drawing pass visits it.
 void LottieBuilder::prepareExpressions(LottieRootLayer* root, float frameNo)
 {
     for (auto child : root->children) {
@@ -967,7 +964,6 @@ void LottieBuilder::prepareExpressions(LottieRootLayer* root, float frameNo)
         if (layer->type == LottieLayer::Null) updateTransform(layer, frameNo);
     }
 }
-
 
 void LottieBuilder::updatePrecomp(LottieComposition* comp, LottieLayer* precomp, float frameNo)
 {
@@ -1157,7 +1153,6 @@ Shape* LottieBuilder::textShape(LottieText* text, float frameNo, const TextDocum
     return shape;
 }
 
-
 bool LottieBuilder::updateTextRange(LottieText* text, float frameNo, Shape* shape, const TextDocument& doc, RenderText& ctx, float width)
 {
     if (text->ranges.empty()) return false;
@@ -1213,7 +1208,7 @@ bool LottieBuilder::updateTextRange(LottieText* text, float frameNo, Shape* shap
     }
     auto group = text->alignOp.group;
     if (needGroup && (group == LottieText::AlignOption::Chars || group == LottieText::AlignOption::Line)) {
-        //Alignment is relative to half the group width and the text cap height.
+        // Alignment is relative to half the group width and the text cap height.
         auto align = text->alignOp.anchor(frameNo, tween, exps);
         if (group == LottieText::AlignOption::Line) width = ctx.lineWidth;
         Point pivot = {width * (0.5f + align.x * 0.005f), align.y * 1.2f * 0.714f};
@@ -1308,19 +1303,37 @@ static LottieGlyph* _searchGlyph(const LottieFont* font, const char* p, const Te
     return nullptr;
 }
 
-static float _textWidth(const LottieText* text, const TextDocument& doc, const char* p, bool word)
+static bool _wrap(const LottieText* text, const TextDocument& doc, const char* p, float x, float advance)
 {
-    float w = 0.0f;
-    // accumulate width until space, carriage return (13), or end-of-text (3)
-    while (*p && (!word || *p != ' ') && (unsigned char)*p != 13 && (unsigned char)*p != 3) {
+    if (doc.bbox.size.x <= 0.0f) return false;
+    auto end = x + advance;
+    if (*p != ' ') return x > 0.0f && end * doc.size > doc.bbox.size.x;
+
+    // A space moves the entire next word onto the next line.
+    ++p;
+    while (*p && *p != ' ' && *p != 13 && *p != 3) {
         float capScale;
         auto glyph = _searchGlyph(text->font, p, doc, capScale);
-        if (glyph) {
-            w += (glyph->width + (word ? doc.tracking : 0.0f)) * capScale;
-            p += glyph->len;
-        } else ++p;
+        if (glyph) end += (glyph->width + doc.tracking) * capScale;
+        p += glyph ? glyph->len : 1;
     }
-    return w;
+    return end * doc.size >= doc.bbox.size.x;
+}
+
+static float _lineWidth(const LottieText* text, const TextDocument& doc, const char* p)
+{
+    auto width = 0.0f;
+    auto tracking = 0.0f;
+    while (*p && *p != 13 && *p != 3) {
+        float capScale;
+        auto glyph = _searchGlyph(text->font, p, doc, capScale);
+        auto advance = glyph ? (glyph->width + doc.tracking) * capScale : 0.0f;
+        if (_wrap(text, doc, p, width, advance)) break;
+        if (glyph) tracking = doc.tracking * capScale;
+        width += advance;
+        p += glyph ? glyph->len : 1;
+    }
+    return width - tracking;
 }
 
 void LottieBuilder::updateLocalFont(LottieLayer* layer, float frameNo, LottieText* text, const TextDocument& doc)
@@ -1370,18 +1383,17 @@ void LottieBuilder::updateLocalFont(LottieLayer* layer, float frameNo, LottieTex
         /* all lowercase letters are converted to uppercase in the "t" text field, making the "ca" value irrelevant, thus AllCaps is nothing to do.
            So only convert lowercase letters to uppercase (for 'SmallCaps' an extra scaling factor applied) */
         if (ctx.cursor.x == 0.0f && !text->ranges.empty() && text->alignOp.group == LottieText::AlignOption::Line) {
-            ctx.lineWidth = _textWidth(text, doc, ctx.p, false);
+            ctx.lineWidth = _lineWidth(text, doc, ctx.p);
         }
         auto glyph = _searchGlyph(text->font, ctx.p, doc, ctx.capScale);
         auto advance = glyph ? (glyph->width + doc.tracking) * ctx.capScale : 0.0f;
 
+        if (_wrap(text, doc, ctx.p, ctx.cursor.x, advance)) {
+            if (*ctx.p == ' ') ++ctx.p;
+            lineWrapped = true;
+            continue;
+        }
         if (*ctx.p == ' ') {
-            // if next word overflows the box, break at this space
-            if (doc.bbox.size.x > 0.0f && (ctx.cursor.x + advance + _textWidth(text, doc, ctx.p + 1, true)) * ctx.scale >= doc.bbox.size.x) {
-                ++ctx.p;
-                lineWrapped = true;
-                continue;
-            }
             ++ctx.space;
             // new text group, single scene for each word
             if (text->alignOp.group == LottieText::AlignOption::Group::Word) {
@@ -1393,10 +1405,6 @@ void LottieBuilder::updateLocalFont(LottieLayer* layer, float frameNo, LottieTex
 
         // draw matched glyphs
         if (glyph) {
-            if (doc.bbox.size.x > 0.0f && ctx.cursor.x > 0.0f && (ctx.cursor.x + advance) * ctx.scale > doc.bbox.size.x) {
-                lineWrapped = true;
-                continue;
-            }
             if (text->alignOp.group == LottieText::AlignOption::Group::Chars || text->alignOp.group == LottieText::AlignOption::Group::All) {
                 ctx.textScene->add(ctx.lineScene);
                 ctx.lineScene = Scene::gen();
@@ -1465,23 +1473,23 @@ void LottieBuilder::updateMasks(LottieLayer* layer, float frameNo)
                 combined->add(pShape);
             }
         } else {
-            //Apply each operation to the accumulated coverage, in file order.
+            // Apply each operation to the accumulated coverage, in file order.
             if (masked) {
                 auto scene = Scene::gen();
                 scene->add(combined);
                 combined = scene;
             }
-            // Store the complement while the first mask is subtractive.
-            // (!A & B) is B minus A, so switch back to ordinary coverage.
-            if (compMethod == MaskMethod::InvAlpha) {
+            // A | !B = !(B - A), and !A & B = B - A.
+            auto inverted = compMethod == MaskMethod::InvAlpha;
+            if ((!inverted && method == MaskMethod::InvAlpha) || (inverted && method == MaskMethod::Intersect)) {
+                pShape->mask(combined, MaskMethod::InvAlpha);
+                combined = Scene::gen();
+                compMethod = inverted ? MaskMethod::Alpha : MaskMethod::InvAlpha;
+                method = MaskMethod::Add;
+            } else if (inverted) {
                 if (method == MaskMethod::Subtract) method = MaskMethod::Add;
                 else if (method == MaskMethod::Add) method = MaskMethod::Subtract;
-                else if (method == MaskMethod::Intersect) {
-                    pShape->mask(combined, MaskMethod::InvAlpha);
-                    combined = Scene::gen();
-                    compMethod = MaskMethod::Alpha;
-                    method = MaskMethod::Add;
-                }
+                else if (method == MaskMethod::InvAlpha) method = MaskMethod::Intersect;
             }
             masked = method != MaskMethod::Add;
             if (!masked) combined->add(pShape);
@@ -1718,7 +1726,7 @@ static void _buildReference(LottieComposition* comp, LottieLayer* layer)
                 layer->reqFragment = asset->reqFragment;
                 layer->effect |= asset->effect;
             }
-        } else if (layer->type == LottieLayer::Image || layer->type == LottieLayer::Audio) {
+        } else if ((layer->type == LottieLayer::Image && p->type == LottieObject::Image) || (layer->type == LottieLayer::Audio && p->type == LottieObject::Audio)) {
             layer->children.push(p);
         }
         break;

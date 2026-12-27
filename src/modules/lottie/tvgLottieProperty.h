@@ -499,7 +499,7 @@ struct LottieAsset : LottieProperty, AssetSrc
     void copy(LottieAsset& rhs, bool shallow = true);
 };
 
-//Time remapping determines visibility and hold-key boundaries in nested compositions.
+// Time remapping determines visibility and hold-key boundaries in nested compositions.
 template<>
 inline double LottieScalarFrame<double>::interpolate(LottieScalarFrame* next, float frameNo)
 {

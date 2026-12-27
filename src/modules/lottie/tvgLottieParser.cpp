@@ -40,7 +40,6 @@ static unsigned long _int2str(int num)
     return djb2Encode(str);
 }
 
-
 #if defined(THORVG_LOTTIE_EXPRESSIONS_SUPPORT) && defined(THORVG_FILE_IO_SUPPORT)
 // Reuse the animation's iterative reader instead of instantiating a second
 // JSON parser. The input is released after loading, so copy keys and strings.
@@ -67,10 +66,11 @@ void LottieFootage::load(char* json)
         } while (!parser.reader.IterativeParseComplete());
         return true;
     };
-    data.Populate(populate);
+    auto doc = std::make_shared<Document>();
+    doc->Populate(populate);
+    if (doc->IsObject() || doc->IsArray()) data = doc;
 }
 #endif
-
 
 void LottieParser::getExpression(char* code, LottieComposition* comp, LottieLayer* layer, LottieObject* object, LottieProperty* property)
 {
@@ -102,29 +102,14 @@ LottieEffect* LottieParser::getEffect(int type)
     }
 }
 
-
-MaskMethod LottieParser::getMaskMethod(bool inversed)
+static MaskMethod _maskMethod(const char* mode, bool inverse)
 {
-    auto mode = getString();
     if (!mode) return MaskMethod::None;
-
-    switch (mode[0]) {
-        case 'a': {
-            if (inversed) return MaskMethod::InvAlpha;
-            else return MaskMethod::Add;
-        }
-        case 's': {
-            if (inversed) return MaskMethod::Intersect;
-            return MaskMethod::Subtract;
-        }
-        case 'i': {
-            if (inversed) return MaskMethod::Difference;
-            return MaskMethod::Intersect;
-        }
-        case 'f': {
-            if (inversed) return MaskMethod::Intersect;
-            return MaskMethod::Difference;
-        }
+    switch (*mode) {
+        case 'a': return inverse ? MaskMethod::InvAlpha : MaskMethod::Add;
+        case 's': return inverse ? MaskMethod::Intersect : MaskMethod::Subtract;
+        case 'i': return inverse ? MaskMethod::Subtract : MaskMethod::Intersect;
+        case 'f': return inverse ? MaskMethod::Intersect : MaskMethod::Difference;
         case 'l': return MaskMethod::Lighten;
         case 'd': return MaskMethod::Darken;
         default: return MaskMethod::None;
@@ -191,8 +176,7 @@ bool LottieParser::getValue(PathSet& path)
         else if (KEY_AS("c")) {
             closed = getBool();
             inheritClose = false;
-        }
-        else skip();
+        } else skip();
     }
 
     //exit properly from the array
@@ -225,8 +209,8 @@ bool LottieParser::getValue(PathSet& path)
         swap.cubicTo(*(pt - 1) + *(out - 1), *pt + *in, *pt);
     }
 
-    //Legacy shapes and masks can specify closure after the path data.
-    //Keep the closing cubic outside the active range until the parent is read.
+    // Legacy shapes and masks can specify closure after the path data.
+    // Keep the closing cubic outside the active range until the parent is read.
     path.pendingClose = inheritClose;
     if (closed || inheritClose) {
         swap.cubicTo(pts.last() + outs.last(), pts.first() + ins.first(), pts.first());
@@ -316,7 +300,8 @@ bool LottieParser::getValue(double& val)
         enterArray();
         if (nextArrayValue()) val = getDouble();
         //discard rest
-        while (nextArrayValue()) getDouble();
+        while (nextArrayValue())
+            getDouble();
     } else {
         val = getDouble();
     }
@@ -375,15 +360,12 @@ bool LottieParser::getValue(RGB32& color)
     auto g = getFloat();
     auto b = getFloat();
 
-    //Bodymovin before 4.1.9 exported byte RGBA, including the opaque alpha.
-    auto bytes = false;
-    if (nextArrayValue()) {
-        bytes = getFloat() == 255.0f;
-        while (nextArrayValue()) getFloat();
-    }
-    color.r = bytes ? nearbyintf(r) : remap255<int32_t>(r);
-    color.g = bytes ? nearbyintf(g) : remap255<int32_t>(g);
-    color.b = bytes ? nearbyintf(b) : remap255<int32_t>(b);
+    while (nextArrayValue())
+        getFloat();
+    auto scale = byteColor ? 1.0f : 255.0f;
+    color.r = nearbyintf(tvg::clamp(r * scale, 0.0f, 255.0f));
+    color.g = nearbyintf(tvg::clamp(g * scale, 0.0f, 255.0f));
+    color.b = nearbyintf(tvg::clamp(b * scale, 0.0f, 255.0f));
 
     return true;
 }
@@ -637,6 +619,12 @@ LottieTransform* LottieParser::parseTransform(bool ddd)
     return transform;
 }
 
+void LottieParser::parseSolidColor(LottieSolid* solid)
+{
+    byteColor = legacyColors;
+    parseProperty(solid->color, solid);
+    byteColor = false;
+}
 
 LottieSolidFill* LottieParser::parseSolidFill()
 {
@@ -646,7 +634,7 @@ LottieSolidFill* LottieParser::parseSolidFill()
 
     while (auto key = nextObjectKey()) {
         if (parseCommon(fill, key)) continue;
-        else if (KEY_AS("c")) parseProperty(fill->color, fill);
+        else if (KEY_AS("c")) parseSolidColor(fill);
         else if (KEY_AS("o")) parseProperty(fill->opacity, fill);
         else if (KEY_AS("fillEnabled")) fill->hidden |= !getBool();
         else if (KEY_AS("r")) fill->rule = (getInt() == 1) ? FillRule::NonZero : FillRule::EvenOdd;
@@ -681,7 +669,7 @@ LottieSolidStroke* LottieParser::parseSolidStroke()
 
     while (auto key = nextObjectKey()) {
         if (parseCommon(stroke, key)) continue;
-        else if (KEY_AS("c")) parseProperty(stroke->color, stroke);
+        else if (KEY_AS("c")) parseSolidColor(stroke);
         else if (KEY_AS("o")) parseProperty(stroke->opacity, stroke);
         else if (KEY_AS("w")) parseProperty(stroke->width, stroke);
         else if (KEY_AS("lc")) stroke->cap = (StrokeCap) (getInt() - 1);
@@ -712,7 +700,6 @@ void LottieParser::getPathSet(LottiePath* obj, LottiePathSet& path)
     }
 }
 
-
 static void _closeLegacyPath(LottiePathSet& path)
 {
     auto close = [](PathSet& value) {
@@ -723,10 +710,10 @@ static void _closeLegacyPath(LottiePathSet& path)
     };
 
     if (path.frames) {
-        for (auto& frame : *path.frames) close(frame.value);
+        for (auto& frame : *path.frames)
+            close(frame.value);
     } else close(path.value);
 }
-
 
 LottiePath* LottieParser::parsePath()
 {
@@ -1107,9 +1094,15 @@ LottieObject* LottieParser::parseAsset()
 #ifdef THORVG_LOTTIE_EXPRESSIONS_SUPPORT
             if (!expressions || embedded || !dirName) return nullptr;
             auto ext = strrchr(data, '.');
-            if (!ext || strcasecmp(ext, ".json") || strstr(data, "..") || (subPath && strstr(subPath, ".."))) return nullptr;
+            if (!ext || strcasecmp(ext, ".json")) return nullptr;
             auto asset = new LottieFootage;
             parseAssetSource(asset->src, data, subPath, "data:application/json", false, asset->src.external);
+            // Check the joined asset name. A parent component may span u and p.
+            auto relative = asset->src.external ? asset->src.path + strlen(dirName) + 1 : nullptr;
+            if (!relative || *relative == '/' || *relative == '\\' || strchr(relative, ':') || strstr(relative, "..")) {
+                delete asset;
+                return nullptr;
+            }
             obj = asset;
 #endif
         } else if (!strncmp(data, "data:image/", 11) || width != 0.0f || height != 0.0f) {
@@ -1346,8 +1339,7 @@ void LottieParser::parseTextRange(LottieText* text)
                     else if (KEY_AS("o")) {
                         selector->style.flags.opacity = true;
                         parseProperty(selector->style.opacity, selector);
-                    }
-                    else if (KEY_AS("p")) parseProperty(selector->style.position, selector);
+                    } else if (KEY_AS("p")) parseProperty(selector->style.position, selector);
                     else if (KEY_AS("s")) parseProperty(selector->style.scale, selector);
                     else if (KEY_AS("r")) parseProperty(selector->style.rotation, selector);
                     else skip();
@@ -1409,26 +1401,28 @@ LottieMask* LottieParser::parseMask()
 {
     auto mask = new LottieMask;
     context.parent = context.layer;
+    const char* mode = nullptr;
+    auto inverse = false;
     auto legacy = false;
     auto closed = false;
     enterObject();
     while (auto key = nextObjectKey()) {
         if (KEY_AS("nm")) mask->id = djb2Encode(getString());
-        else if (KEY_AS("inv")) mask->inverse = getBool();
-        else if (KEY_AS("mode")) mask->method = getMaskMethod(mask->inverse);
+        else if (KEY_AS("inv")) inverse = getBool();
+        else if (KEY_AS("mode")) mode = getString();
         else if (KEY_AS("cl")) {
             closed = getBool();
             legacy = true;
-        }
-        else if (KEY_AS("pt")) getPathSet(nullptr, mask->pathset);
+        } else if (KEY_AS("pt")) getPathSet(nullptr, mask->pathset);
         else if (KEY_AS("o")) parseProperty(mask->opacity);
         else if (KEY_AS("x")) parseProperty(mask->expand);
         else skip();
     }
+    mask->method = _maskMethod(mode, inverse);
     if (closed) _closeLegacyPath(mask->pathset);
-    //The SVG renderer ignores open masks and paints legacy "f" paths in white.
+    // The SVG renderer ignores open masks and paints legacy "f" paths in white.
     if (legacy && !closed) mask->method = MaskMethod::None;
-    else if (legacy && mask->method == MaskMethod::Difference && !mask->inverse) mask->method = MaskMethod::Add;
+    else if (legacy && mask->method == MaskMethod::Difference && !inverse) mask->method = MaskMethod::Add;
     return mask;
 }
 
@@ -1463,8 +1457,7 @@ bool LottieParser::parseEffect(LottieEffect* effect, void(LottieParser::*func)(L
                         else if (expressions && property && property->property->type == LottieProperty::Type::Float && KEY_AS("x") && peekType() == kStringType) {
                             getExpression(getStringCopy(), comp, context.layer, context.layer, property->property);
                             property->property->exp->effect = static_cast<LottieFxCustom*>(effect);
-                        }
-                        else skip();
+                        } else skip();
                     }
                 } else (this->*func)(effect, idx++);
             }
@@ -1625,15 +1618,14 @@ void LottieParser::parseEffects(LottieLayer* layer)
     }
 }
 
-//A frame belongs to [ip, op). Rounding either boundary down can switch
-//layers one frame early when a fractional frame lies just above an integer.
+// A frame belongs to [ip, op). Rounding either boundary down can switch
+// layers one frame early when a fractional frame lies just above an integer.
 float LottieParser::getFrameBoundary()
 {
     auto boundary = getDouble();
     auto frame = static_cast<float>(boundary);
     return static_cast<double>(frame) < boundary ? nextafterf(frame, INFINITY) : frame;
 }
-
 
 LottieLayer* LottieParser::parseLayer(LottieRootLayer* precomp)
 {
@@ -1668,8 +1660,7 @@ LottieLayer* LottieParser::parseLayer(LottieRootLayer* precomp)
         {
             parseShapes(layer->children);
             shapes = true;
-        }
-        else if (KEY_AS("ip")) layer->inPoint = getFrameBoundary();
+        } else if (KEY_AS("ip")) layer->inPoint = getFrameBoundary();
         else if (KEY_AS("op")) layer->outPoint = getFrameBoundary();
         else if (KEY_AS("st")) layer->startFrame = getDouble();
         else if (KEY_AS("bm")) layer->blendMethod = (BlendMethod) getInt();
@@ -1818,7 +1809,7 @@ LottieProperty* LottieParser::parse(LottieSlot* slot)
                 else skip();
             }
             if (!obj) return nullptr;
-            prop = new LottieAsset(static_cast<LottieImage*>(obj)->asset);
+            if (obj->type == LottieObject::Image) prop = new LottieAsset(static_cast<LottieImage*>(obj)->asset);
             delete(obj);
             break;
         }

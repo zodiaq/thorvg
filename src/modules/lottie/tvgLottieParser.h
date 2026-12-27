@@ -28,12 +28,15 @@
 #include "tvgLottieModel.h"
 
 #ifdef THORVG_LOTTIE_EXPRESSIONS_SUPPORT
+#include <memory>
+
 struct LottieFootage : LottieObject
 {
     AssetSrc src;
-    rapidjson::Document data;
+    std::shared_ptr<rapidjson::Document> data;
 
-    LottieFootage() : LottieObject(LottieObject::Footage) {}
+    LottieFootage() :
+        LottieObject(LottieObject::Footage) {}
 
     void load(char* json);
 };
@@ -60,12 +63,14 @@ public:
     LottieComposition* comp = nullptr;
     const char* dirName = nullptr;       //base resource directory
     char* slots = nullptr;
+    bool legacyColors = false;
     bool expressions = false;            //support expressions?
 
 private:
+    bool byteColor = false;
+    void parseSolidColor(LottieSolid* solid);
     RGB32 getColor(const char *str);
     FillRule getFillRule();
-    MaskMethod getMaskMethod(bool inversed);
     LottieInterpolator* getInterpolator(const Point& out, const Point& in);
     LottieEffect* getEffect(int type);
 

@@ -234,8 +234,7 @@ struct LottieMask
     LottiePathSet pathset;
     LottieFloat expand = 0.0f;
     LottieOpacity opacity = 255;
-    MaskMethod method;
-    bool inverse = false;
+    MaskMethod method = MaskMethod::None;
 };
 
 // Property (Slot) Override Helper
@@ -1138,7 +1137,17 @@ struct LottieRootLayer : LottieGroup
 
 struct LottieLayer : LottieRootLayer
 {
-    enum Type : uint8_t {Precomp = 0, Solid, Image, Null, Shape, Text, Audio, Footage = 15};
+    enum Type : uint8_t
+    {
+        Precomp = 0,
+        Solid,
+        Image,
+        Null,
+        Shape,
+        Text,
+        Audio,
+        Footage = 15
+    };
 
     LottieLayer();
     ~LottieLayer();

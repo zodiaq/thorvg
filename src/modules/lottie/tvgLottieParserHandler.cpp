@@ -67,7 +67,6 @@ int LookaheadParserHandler::getInt()
     return 0;
 }
 
-
 double LookaheadParserHandler::getDouble()
 {
     if (state == kHasNumber) {

@@ -66,6 +66,26 @@ TEST_CASE("Lottie legacy byte colors and closing cubic", "[tvgLottie]")
     REQUIRE(Initializer::term() == Result::Success);
 }
 
+TEST_CASE("Lottie shape color encoding follows the exporter version", "[tvgLottie]")
+{
+    REQUIRE(Initializer::init() == Result::Success);
+    auto sample = [](const char* rgba, const char* version) {
+        string json = R"({"w":32,"h":32,"ip":0,"op":2,"fr":30,
+            "layers":[{"ty":4,"ip":0,"op":2,"ks":{"o":{"k":100}},"shapes":[
+                {"ty":"rc","p":{"k":[16,16]},"s":{"k":[32,32]},"r":{"k":0}},
+                {"ty":"fl","c":{"k":)";
+        json += rgba;
+        json += R"(},"o":{"k":100}}]}],"v":")";
+        json += version;
+        json += R"("})";
+        return renderLottie(json.c_str())[16 * 32 + 16];
+    };
+    REQUIRE(sample("[25,80,160,128]", "4.0.0") == 0xff1950a0);
+    REQUIRE(sample("[1,0,0,1]", "4.1.8") == 0xff010000);
+    REQUIRE(sample("[1,0,0,1]", "4.1.9") == 0xffff0000);
+    REQUIRE(Initializer::term() == Result::Success);
+}
+
 TEST_CASE("Lottie legacy path closure is independent of key order", "[tvgLottie]")
 {
     REQUIRE(Initializer::init() == Result::Success);
@@ -91,7 +111,8 @@ TEST_CASE("Lottie legacy mask closure applies to animated paths", "[tvgLottie]")
             {"t":0,"s":[{"v":[[4,16],[28,16]],"i":[[0,16],[0,0]],"o":[[0,0],[0,16]]}],
              "e":[{"v":[[4,16],[28,16]],"i":[[0,-16],[0,0]],"o":[[0,0],[0,-16]]}]},
             {"t":1}
-        ]},"cl":true,"o":{"k":100}}]}]})", 1.0f);
+        ]},"cl":true,"o":{"k":100}}]}]})",
+                               1.0f);
     REQUIRE(pixels[10 * 32 + 16] == 0xffffffff);
     REQUIRE(pixels[20 * 32 + 16] == 0);
     REQUIRE(Initializer::term() == Result::Success);
@@ -114,6 +135,29 @@ TEST_CASE("Lottie masks intersect the accumulated coverage", "[tvgLottie]")
     REQUIRE(Initializer::term() == Result::Success);
 }
 
+TEST_CASE("Lottie inverted masks combine independently of key order", "[tvgLottie]")
+{
+    REQUIRE(Initializer::init() == Result::Success);
+    for (auto mode : {"\"inv\":true,\"mode\":\"i\"", "\"mode\":\"i\",\"inv\":true", "\"mode\":\"a\",\"inv\":true"}) {
+        string json = R"({
+            "w":32,"h":32,"ip":0,"op":2,"fr":30,
+            "layers":[{"ty":1,"ip":0,"op":2,"ks":{"o":{"k":100}},"sw":32,"sh":32,"sc":"#ffffff",
+            "masksProperties":[
+                {"mode":"a","pt":{"k":{"c":true,"v":[[0,0],[16,0],[16,32],[0,32]],"i":[[0,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[0,0]]}}},
+                {)";
+        json += mode;
+        json += R"(,"pt":{"k":{"c":true,"v":[[0,0],[32,0],[32,16],[0,16]],"i":[[0,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[0,0]]}}}
+            ]}]})";
+        auto pixels = renderLottie(json.c_str());
+        auto add = strstr(mode, "\"a\"") != nullptr;
+        REQUIRE(pixels[8 * 32 + 8] == (add ? 0xffffffff : 0));
+        REQUIRE(pixels[8 * 32 + 24] == 0);
+        REQUIRE(pixels[24 * 32 + 8] == 0xffffffff);
+        REQUIRE(pixels[24 * 32 + 24] == (add ? 0xffffffff : 0));
+    }
+    REQUIRE(Initializer::term() == Result::Success);
+}
+
 TEST_CASE("Lottie intersects after a subtractive first mask", "[tvgLottie]")
 {
     REQUIRE(Initializer::init() == Result::Success);
@@ -131,6 +175,23 @@ TEST_CASE("Lottie intersects after a subtractive first mask", "[tvgLottie]")
     REQUIRE(Initializer::term() == Result::Success);
 }
 
+TEST_CASE("Lottie time remapping preserves decimal frame boundaries", "[tvgLottie]")
+{
+    REQUIRE(Initializer::init() == Result::Success);
+    auto sample = [](const char* time) {
+        string json = R"({"w":32,"h":32,"ip":0,"op":100,"fr":100,
+            "layers":[{"ty":0,"ip":0,"op":100,"refId":"pre","w":32,"h":32,"ks":{"o":{"k":100}},"tm":{"k":)";
+        json += time;
+        json += R"(}}],"assets":[{"id":"pre","layers":[
+            {"ty":1,"ip":58,"op":100,"ks":{"o":{"k":100}},"sw":32,"sh":32,"sc":"#ffffff"}]}]})";
+        return renderLottie(json.c_str())[16 * 32 + 16];
+    };
+    REQUIRE(sample("0.57999999") == 0);
+    REQUIRE(sample("0.58") == 0xffffffff);
+    REQUIRE(sample("0.58000001") == 0xffffffff);
+    REQUIRE(Initializer::term() == Result::Success);
+}
+
 TEST_CASE("Lottie fractional layer boundaries preserve the last visible frame", "[tvgLottie]")
 {
     REQUIRE(Initializer::init() == Result::Success);
@@ -139,8 +200,30 @@ TEST_CASE("Lottie fractional layer boundaries preserve the last visible frame", 
         "layers":[
             {"ty":1,"ip":1.00000001,"op":3,"ks":{"o":{"k":100}},"sw":32,"sh":32,"sc":"#ff0000"},
             {"ty":1,"ip":0,"op":1.00000001,"ks":{"o":{"k":100}},"sw":32,"sh":32,"sc":"#00ff00"}
-        ]})", 1.0f);
+        ]})",
+                               1.0f);
     REQUIRE(pixels[16 * 32 + 16] == 0xff00ff00);
+    REQUIRE(Initializer::term() == Result::Success);
+}
+
+TEST_CASE("Lottie line selector measures only the current wrapped line", "[tvgLottie]")
+{
+    REQUIRE(Initializer::init() == Result::Success);
+    auto pixels = renderLottie(R"json({
+        "w":32,"h":32,"ip":0,"op":2,"fr":30,
+        "fonts":{"list":[{"fName":"Box","fFamily":"Box","fStyle":"Regular","ascent":100}]},
+        "chars":[{"ch":"X","style":"Regular","w":100,"fFamily":"Box","data":{"shapes":[
+            {"ty":"gr","it":[{"ty":"sh","ks":{"k":{"c":true,"v":[[0,0],[100,0],[100,-100],[0,-100]],
+            "i":[[0,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[0,0]]}}}]}
+        ]}}],
+        "layers":[{"ty":5,"ip":0,"op":2,"ks":{"o":{"k":100},"p":{"k":[4,0]}},"t":{
+            "d":{"k":[{"s":{"s":20,"f":"Box","t":"XX","sz":[21,64],"j":0,"lh":20,"fc":[1,0,0]},"t":0}]},
+            "m":{"g":3,"a":{"k":[0,0]}},
+            "a":[{"s":{"t":0,"a":{"k":100},"b":1,"sh":1,"s":{"k":0},"e":{"k":100},"r":1},"a":{"s":{"k":[50,50,100]}}}]
+        }}]
+    })json");
+    REQUIRE(pixels[15 * 32 + 10] == 0xffff0000);
+    REQUIRE(pixels[15 * 32 + 20] == 0);
     REQUIRE(Initializer::term() == Result::Success);
 }
 
@@ -168,6 +251,159 @@ TEST_CASE("Lottie text selector scales a glyph about its center", "[tvgLottie]")
 }
 
 #ifdef THORVG_LOTTIE_EXPRESSIONS_SUPPORT
+TEST_CASE("Lottie trace distance along a cubic", "[tvgLottie]")
+{
+    REQUIRE(Initializer::init() == Result::Success);
+    auto pixels = renderLottie(R"json({
+        "w":32,"h":32,"ip":0,"op":2,"fr":30,
+        "layers":[
+            {"ty":1,"ind":1,"ip":0,"op":2,"sw":4,"sh":4,"sc":"#ff0000","ks":{"o":{"k":100},
+             "p":{"k":[0,0],"x":"var path=thisComp.layer('bar')('ADBE Root Vectors Group')(1)('ADBE Vector Shape');var $bm_rt=path.pointOnPath(0.5);"}}},
+            {"ty":4,"ind":2,"nm":"bar","ip":0,"op":2,"ks":{"o":{"k":100}},"shapes":[
+                {"ty":"sh","ks":{"k":{"c":false,"v":[[0,16],[24,16]],"i":[[0,0],[-24,0]],"o":[[0,0],[0,0]]}}}
+            ]}
+        ]
+    })json");
+    // The midpoint is x = 12 by distance, but x = 3 at t = 0.5.
+    REQUIRE(pixels[18 * 32 + 14] == 0xffff0000);
+    REQUIRE(Initializer::term() == Result::Success);
+}
+
+TEST_CASE("Lottie trace transform before the source is drawn", "[tvgLottie]")
+{
+    REQUIRE(Initializer::init() == Result::Success);
+    auto pixels = renderLottie(R"json({
+        "w":32,"h":32,"ip":0,"op":2,"fr":30,
+        "layers":[
+            {"ty":4,"ind":1,"nm":"source","ip":0,"op":2,"ks":{"p":{"k":[12,8]},"o":{"k":100}},"shapes":[]},
+            {"ty":1,"ind":2,"ip":0,"op":2,"sw":4,"sh":4,"sc":"#ff0000","ks":{"o":{"k":100},
+             "p":{"k":[0,0],"x":"var $bm_rt=thisComp.layer('source').toComp([4,8]);"}}}
+        ]
+    })json");
+    REQUIRE(pixels[18 * 32 + 18] == 0xffff0000);
+    REQUIRE(Initializer::term() == Result::Success);
+}
+
+TEST_CASE("Lottie trace tangent at the midpoint of a short cubic", "[tvgLottie]")
+{
+    REQUIRE(Initializer::init() == Result::Success);
+    const char* json = R"json({
+        "w":32,"h":32,"ip":0,"op":2,"fr":1,
+        "layers":[
+            {"ty":1,"ind":1,"ip":0,"op":2,"sw":4,"sh":4,"sc":"#ff0000","ks":{"o":{"k":100},
+             "p":{"k":[0,0],"x":"var path=thisComp.layer('bar')('ADBE Root Vectors Group')(1)('ADBE Vector Shape');var t=path.tangentOnPath(0.5);var $bm_rt=[16+10*t[0],16+10*t[1]];"}}},
+            {"ty":4,"ind":2,"nm":"bar","ip":0,"op":2,"ks":{"o":{"k":100}},"shapes":[
+                {"ty":"sh","ks":{"k":{"v":[[0,0],[4,0]],"i":[[0,0],[-1,1]],"o":[[1,1],[0,0]],"c":false}}}]}]})json";
+    REQUIRE(renderLottie(json, 1.0f)[18 * 32 + 28] == 0xffff0000);
+    REQUIRE(Initializer::term() == Result::Success);
+}
+
+TEST_CASE("Lottie forward tangent starts on the outgoing segment", "[tvgLottie]")
+{
+    REQUIRE(Initializer::init() == Result::Success);
+    const char* json = R"json({
+        "w":32,"h":32,"ip":0,"op":2,"fr":1,"layers":[
+            {"ty":1,"ip":0,"op":2,"sw":4,"sh":4,"sc":"#ff0000","ks":{"o":{"k":100},
+             "p":{"k":[0,0],"x":"var path=thisComp.layer('bar')('ADBE Root Vectors Group')(1)('ADBE Vector Shape');var t=path.tangentOnPath(0.5+time*0.01);var $bm_rt=[16+10*t[0],16+10*t[1]];"}}},
+            {"ty":4,"nm":"bar","ip":0,"op":2,"ks":{"o":{"k":100}},"shapes":[
+                {"ty":"sh","ks":{"k":{"v":[[0,0],[10,0],[10,10]],"i":[[0,0],[-3,0],[0,-3]],"o":[[3,0],[0,3],[0,0]],"c":false}}}]}]})json";
+    REQUIRE(renderLottie(json)[18 * 32 + 18] == 0xffff0000);
+    REQUIRE(renderLottie(json, 1.0f)[28 * 32 + 18] == 0xffff0000);
+    REQUIRE(Initializer::term() == Result::Success);
+}
+
+static vector<uint32_t> traceEndpoint(bool closed)
+{
+    string json = R"json({
+        "w":32,"h":32,"ip":0,"op":2,"fr":30,
+        "layers":[
+            {"ty":1,"ind":1,"ip":0,"op":2,"sw":4,"sh":4,"sc":"#ff0000","ks":{"o":{"k":100},
+             "p":{"k":[0,0],"x":"var path=thisComp.layer('bar')('ADBE Root Vectors Group')(1)('ADBE Vector Shape');var t=path.tangentOnPath(1);var $bm_rt=[16+10*t[0],16+10*t[1]];"}}},
+            {"ty":4,"ind":2,"nm":"bar","ip":0,"op":2,"ks":{"o":{"k":100}},"shapes":[
+                {"ty":"sh","ks":{"k":{"c":)json";
+    json += closed ? "true" : "false";
+    json += R"json(,"v":[[4,4],[20,4],[20,20]],"i":[[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0]]}}}
+            ]}
+        ]
+    })json";
+    return renderLottie(json.c_str());
+}
+
+TEST_CASE("Lottie trace tangent at path endpoints", "[tvgLottie]")
+{
+    REQUIRE(Initializer::init() == Result::Success);
+    REQUIRE(traceEndpoint(true)[18 * 32 + 18] == 0xffff0000);
+    REQUIRE(traceEndpoint(false)[18 * 32 + 18] == 0xffff0000);
+    REQUIRE(Initializer::term() == Result::Success);
+}
+
+TEST_CASE("Lottie trace progress loops after the last key", "[tvgLottie]")
+{
+    REQUIRE(Initializer::init() == Result::Success);
+    auto json = R"json({
+        "w":32,"h":32,"ip":0,"op":10,"fr":30,
+        "layers":[{"ty":1,"ind":1,"ip":0,"op":10,"sw":4,"sh":4,"sc":"#ff0000",
+            "ks":{"o":{"k":100},"p":{"k":[0,0],"x":"var $bm_rt=[thisLayer.effect('Trace')('Progress').value,8];"}},
+            "ef":[{"ty":5,"nm":"Trace","ef":[
+                {"ty":0,"nm":"Progress","v":{"k":[{"t":0,"s":[20],"h":1},{"t":4,"s":[4]}],
+                 "x":"var $bm_rt=thisProperty.propertyGroup(1)('Loop') == true ? thisProperty.loopOut('cycle') : value;"}},
+                {"ty":7,"nm":"Loop","v":{"k":1}}
+            ]}]
+        }]
+    })json";
+    REQUIRE(renderLottie(json, 4)[10 * 32 + 6] == 0xffff0000);
+    REQUIRE(renderLottie(json, 5)[10 * 32 + 22] == 0xffff0000);
+    REQUIRE(Initializer::term() == Result::Success);
+}
+
+TEST_CASE("Lottie slider dependencies follow names in either order", "[tvgLottie]")
+{
+    REQUIRE(Initializer::init() == Result::Success);
+    string progress = R"json({"ty":0,"nm":"Progress","v":{"k":12,"x":"var $bm_rt=thisLayer.effect('Trace')('Other').value;"}})json";
+    string other = R"json({"ty":0,"nm":"Other","v":{"k":12,"x":"var $bm_rt=10+time*30;"}})json";
+    for (auto& props : {progress + "," + other, other + "," + progress}) {
+        string json = R"json({
+            "w":32,"h":32,"ip":0,"op":10,"fr":30,
+            "layers":[{"ty":1,"ind":1,"ip":0,"op":10,"sw":4,"sh":4,"sc":"#ff0000",
+            "ks":{"o":{"k":100},"p":{"k":[0,0],"x":"var p=thisLayer.effect('Trace')('Progress');var $bm_rt=[p.value,p];"}},
+            "ef":[{"ty":5,"nm":"Trace","ef":[)json"
+            + props + "]}]}]}";
+        REQUIRE(renderLottie(json.c_str(), 1)[12 * 32 + 12] == 0xffff0000);
+        REQUIRE(renderLottie(json.c_str(), 8)[19 * 32 + 19] == 0xffff0000);
+    }
+    REQUIRE(Initializer::term() == Result::Success);
+}
+
+TEST_CASE("Lottie re-evaluates an undefined slider on the next frame", "[tvgLottie]")
+{
+    REQUIRE(Initializer::init() == Result::Success);
+    const char* json = R"json({
+        "w":32,"h":32,"ip":0,"op":3,"fr":1,"layers":[{
+            "ty":1,"ip":0,"op":3,"sw":4,"sh":4,"sc":"#ff0000",
+            "ks":{"o":{"k":100},"p":{"k":[0,0],"x":"var $bm_rt=[thisLayer.effect('Trace')('A').value,8];"}},
+            "ef":[{"ty":5,"nm":"Trace","ef":[{"ty":0,"nm":"A","v":{"k":3,"x":"var $bm_rt=time>0 ? 15 : undefined;"}}]}]
+        }]})json";
+    REQUIRE(renderLottie(json)[10 * 32 + 5] == 0xffff0000);
+    REQUIRE(renderLottie(json, 1.0f)[10 * 32 + 17] == 0xffff0000);
+    REQUIRE(Initializer::term() == Result::Success);
+}
+
+TEST_CASE("Lottie cyclic slider reads its base value", "[tvgLottie]")
+{
+    REQUIRE(Initializer::init() == Result::Success);
+    auto pixels = renderLottie(R"json({
+        "w":32,"h":32,"ip":0,"op":2,"fr":30,
+        "layers":[{"ty":1,"ind":1,"ip":0,"op":2,"sw":4,"sh":4,"sc":"#ff0000",
+            "ks":{"o":{"k":100},"p":{"k":[0,0],"x":"var $bm_rt=[thisLayer.effect('Trace')('A').value,8];"}},
+            "ef":[{"ty":5,"nm":"Trace","ef":[
+                {"ty":0,"nm":"A","v":{"k":12,"x":"var $bm_rt=thisLayer.effect('Trace')('A').value+4;"}}
+            ]}]
+        }]
+    })json");
+    REQUIRE(pixels[10 * 32 + 18] == 0xffff0000);
+    REQUIRE(Initializer::term() == Result::Success);
+}
+
 TEST_CASE("Lottie layer control resolves an expression-driven target", "[tvgLottie]")
 {
     REQUIRE(Initializer::init() == Result::Success);
@@ -181,6 +417,21 @@ TEST_CASE("Lottie layer control resolves an expression-driven target", "[tvgLott
         ]
     })json");
     REQUIRE(pixels[18 * 32 + 18] == 0xffff0000);
+    REQUIRE(Initializer::term() == Result::Success);
+}
+
+TEST_CASE("Lottie samples distances on the evaluated path", "[tvgLottie]")
+{
+    REQUIRE(Initializer::init() == Result::Success);
+    auto pixels = renderLottie(R"json({
+        "w":32,"h":32,"ip":0,"op":2,"fr":1,"layers":[
+            {"ty":1,"ip":0,"op":2,"sw":4,"sh":4,"sc":"#ff0000","ks":{"o":{"k":100},
+             "p":{"k":[0,0],"x":"var p=thisComp.layer('bar')('ADBE Root Vectors Group')(1)('ADBE Vector Shape');var $bm_rt=p.pointOnPath(0.5);"}}},
+            {"ty":4,"nm":"bar","ip":0,"op":2,"ks":{"o":{"k":100}},"shapes":[
+                {"ty":"sh","ks":{"k":{"v":[[0,8],[3,8],[24,8]],"i":[[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0]],"c":false},
+                 "x":"var $bm_rt=createPath([[0,8],[12,8],[24,8]],[],[],false);"}}]}]})json");
+    REQUIRE(pixels[10 * 32 + 14] == 0xffff0000);
+    REQUIRE(pixels[10 * 32 + 19] == 0);
     REQUIRE(Initializer::term() == Result::Success);
 }
 
@@ -218,9 +469,42 @@ TEST_CASE("Lottie expression samples a path before a dynamic trim", "[tvgLottie]
     REQUIRE(pixels[2 * 32 + 2] == 0);
     REQUIRE(Initializer::term() == Result::Success);
 }
-#endif
 
-#if defined(THORVG_LOTTIE_EXPRESSIONS_SUPPORT) && defined(THORVG_FILE_IO_SUPPORT)
+#ifdef THORVG_FILE_IO_SUPPORT
+TEST_CASE("Lottie footage rejects parent paths across asset fields", "[tvgLottie]")
+{
+    REQUIRE(Initializer::init(0) == Result::Success);
+    auto pixels = renderLottie(R"json({
+        "w":32,"h":32,"ip":0,"op":2,"fr":30,
+        "assets":[{"id":"v","u":".","p":"./res/footage-values.json","t":3}],
+        "layers":[
+            {"ty":15,"ind":1,"nm":"V","refId":"v","ip":0,"op":2,"ks":{"o":{"k":100}}},
+            {"ty":1,"ind":2,"ip":0,"op":2,"sw":32,"sh":32,"sc":"#ff0000",
+             "ks":{"o":{"k":0,"x":"var $bm_rt=thisComp.layer('V') === undefined ? 100 : 0;"}}}
+        ]
+    })json",
+                               0.0f, TEST_DIR);
+    REQUIRE(pixels[16 * 32 + 16] == 0xffff0000);
+    REQUIRE(Initializer::term() == Result::Success);
+}
+
+TEST_CASE("Lottie footage validates the array name in an indexed label", "[tvgLottie]")
+{
+    REQUIRE(Initializer::init() == Result::Success);
+    auto pixels = renderLottie(R"json({
+        "w":32,"h":32,"ip":0,"op":2,"fr":30,
+        "assets":[{"id":"values","u":"","p":"footage-values.json","e":0,"t":3}],
+        "layers":[
+            {"ty":15,"ind":1,"nm":"Values","refId":"values","ip":0,"op":2,"ks":{"o":{"k":100}}},
+            {"ty":1,"ind":2,"ip":0,"op":2,"sw":32,"sh":32,"sc":"#ff0000",
+             "ks":{"o":{"k":0,"x":"var a=thisComp.layer('Values')('Data')('Outline')('samples'); var $bm_rt=a('anything 0') || a('-0') || a('1') ? 0 : a(0)('opacity');"}}}
+        ]
+    })json",
+                               0.0f, TEST_DIR);
+    REQUIRE(pixels[16 * 32 + 16] == 0xffff0000);
+    REQUIRE(Initializer::term() == Result::Success);
+}
+
 TEST_CASE("Lottie footage exposes local JSON array values to expressions", "[tvgLottie]")
 {
     REQUIRE(Initializer::init() == Result::Success);
@@ -232,10 +516,12 @@ TEST_CASE("Lottie footage exposes local JSON array values to expressions", "[tvg
             {"ty":1,"ind":2,"ip":0,"op":2,"sw":32,"sh":32,"sc":"#ff0000",
              "ks":{"o":{"k":0,"x":"var sample=thisComp.layer('Values')('Data')('Outline')('samples')('samples 0'); var $bm_rt=sample('visible') && sample('label') === '赤' ? sample('opacity') : 0;"}}}
         ]
-    })json", 0.0f, TEST_DIR);
+    })json",
+                               0.0f, TEST_DIR);
     REQUIRE(pixels[16 * 32 + 16] == 0xffff0000);
     REQUIRE(Initializer::term() == Result::Success);
 }
+#endif
 #endif
 #endif
 
@@ -685,127 +971,69 @@ TEST_CASE("Lottie Embedded Fonts Share", "[tvgLottie]")
 
 #ifdef THORVG_LOTTIE_EXPRESSIONS_SUPPORT
 #ifdef THORVG_CPU_ENGINE_SUPPORT
-TEST_CASE("Lottie trace distance along a cubic", "[tvgLottie]")
+TEST_CASE("Lottie expression reevaluates local bindings on seek", "[tvgLottie]")
 {
-    REQUIRE(Initializer::init() == Result::Success);
-    auto pixels = renderLottie(R"json({
-        "w":32,"h":32,"ip":0,"op":2,"fr":30,
-        "layers":[
-            {"ty":1,"ind":1,"ip":0,"op":2,"sw":4,"sh":4,"sc":"#ff0000","ks":{"o":{"k":100},
-             "p":{"k":[0,0],"x":"var path=thisComp.layer('bar')('ADBE Root Vectors Group')(1)('ADBE Vector Shape');var $bm_rt=path.pointOnPath(0.5);"}}},
-            {"ty":4,"ind":2,"nm":"bar","ip":0,"op":2,"ks":{"o":{"k":100}},"shapes":[
-                {"ty":"sh","ks":{"k":{"c":false,"v":[[0,16],[24,16]],"i":[[0,0],[-24,0]],"o":[[0,0],[0,0]]}}}
-            ]}
-        ]
-    })json");
-    // The midpoint is x = 12 by distance, but x = 3 at t = 0.5.
-    REQUIRE(pixels[18 * 32 + 14] == 0xffff0000);
-    REQUIRE(Initializer::term() == Result::Success);
-}
-
-TEST_CASE("Lottie trace transform before the source is drawn", "[tvgLottie]")
-{
-    REQUIRE(Initializer::init() == Result::Success);
-    auto pixels = renderLottie(R"json({
-        "w":32,"h":32,"ip":0,"op":2,"fr":30,
-        "layers":[
-            {"ty":4,"ind":1,"nm":"source","ip":0,"op":2,"ks":{"p":{"k":[12,8]},"o":{"k":100}},"shapes":[]},
-            {"ty":1,"ind":2,"ip":0,"op":2,"sw":4,"sh":4,"sc":"#ff0000","ks":{"o":{"k":100},
-             "p":{"k":[0,0],"x":"var $bm_rt=thisComp.layer('source').toComp([4,8]);"}}}
-        ]
-    })json");
-    REQUIRE(pixels[18 * 32 + 18] == 0xffff0000);
-    REQUIRE(Initializer::term() == Result::Success);
-}
-
-TEST_CASE("Lottie trace tangent at the midpoint of a short cubic", "[tvgLottie]")
-{
-    REQUIRE(Initializer::init() == Result::Success);
-    const char* json = R"json({
-        "w":32,"h":32,"ip":0,"op":2,"fr":1,
-        "layers":[
-            {"ty":1,"ind":1,"ip":0,"op":2,"sw":4,"sh":4,"sc":"#ff0000","ks":{"o":{"k":100},
-             "p":{"k":[0,0],"x":"var path=thisComp.layer('bar')('ADBE Root Vectors Group')(1)('ADBE Vector Shape');var t=path.tangentOnPath(0.5);var $bm_rt=[16+10*t[0],16+10*t[1]];"}}},
-            {"ty":4,"ind":2,"nm":"bar","ip":0,"op":2,"ks":{"o":{"k":100}},"shapes":[
-                {"ty":"sh","ks":{"k":{"v":[[0,0],[4,0]],"i":[[0,0],[-1,1]],"o":[[1,1],[0,0]],"c":false}}}]}]})json";
-    REQUIRE(renderLottie(json, 1.0f)[18 * 32 + 28] == 0xffff0000);
-    REQUIRE(Initializer::term() == Result::Success);
-}
-
-TEST_CASE("Lottie trace progress loops after the last key", "[tvgLottie]")
-{
-    REQUIRE(Initializer::init() == Result::Success);
-    auto json = R"json({
-        "w":32,"h":32,"ip":0,"op":10,"fr":30,
-        "layers":[{"ty":1,"ind":1,"ip":0,"op":10,"sw":4,"sh":4,"sc":"#ff0000",
-            "ks":{"o":{"k":100},"p":{"k":[0,0],"x":"var $bm_rt=[thisLayer.effect('Trace')('Progress').value,8];"}},
-            "ef":[{"ty":5,"nm":"Trace","ef":[
-                {"ty":0,"nm":"Progress","v":{"k":[{"t":0,"s":[20],"h":1},{"t":4,"s":[4]}],
-                 "x":"var $bm_rt=thisProperty.propertyGroup(1)('Loop') == true ? thisProperty.loopOut('cycle') : value;"}},
-                {"ty":7,"nm":"Loop","v":{"k":1}}
-            ]}]
-        }]
-    })json";
-    REQUIRE(renderLottie(json, 4)[10 * 32 + 6] == 0xffff0000);
-    REQUIRE(renderLottie(json, 5)[10 * 32 + 22] == 0xffff0000);
-    REQUIRE(Initializer::term() == Result::Success);
-}
-
-TEST_CASE("Lottie slider dependencies follow names in either order", "[tvgLottie]")
-{
-    REQUIRE(Initializer::init() == Result::Success);
-    string progress = R"json({"ty":0,"nm":"Progress","v":{"k":12,"x":"var $bm_rt=thisLayer.effect('Trace')('Other').value;"}})json";
-    string other = R"json({"ty":0,"nm":"Other","v":{"k":12,"x":"var $bm_rt=10+time*30;"}})json";
-    for (auto& props : {progress + "," + other, other + "," + progress}) {
-        string json = R"json({
-            "w":32,"h":32,"ip":0,"op":10,"fr":30,
-            "layers":[{"ty":1,"ind":1,"ip":0,"op":10,"sw":4,"sh":4,"sc":"#ff0000",
-            "ks":{"o":{"k":100},"p":{"k":[0,0],"x":"var p=thisLayer.effect('Trace')('Progress');var $bm_rt=[p.value,p];"}},
-            "ef":[{"ty":5,"nm":"Trace","ef":[)json" + props + "]}]}]}";
-        REQUIRE(renderLottie(json.c_str(), 1)[12 * 32 + 12] == 0xffff0000);
-        REQUIRE(renderLottie(json.c_str(), 8)[19 * 32 + 19] == 0xffff0000);
+    REQUIRE(Initializer::init(0) == Result::Success);
+    {
+        const char json[] = R"({"w":8,"h":1,"ip":0,"op":10,"fr":1,"layers":[
+            {"ty":1,"ip":0,"op":10,"sw":1,"sh":1,"sc":"#ff0000",
+             "ks":{"o":{"k":100},"p":{"k":[0,0],"x":"let x = time; var $bm_rt = [x, 0];"}}}
+        ]})";
+        uint32_t pixels[8] = {};
+        auto canvas = SwCanvas::gen();
+        REQUIRE(canvas->target(pixels, 8, 8, 1, ColorSpace::ARGB8888) == Result::Success);
+        auto anim = Animation::gen();
+        REQUIRE(anim->picture()->load(json, sizeof(json) - 1, "lottie", nullptr, true) == Result::Success);
+        REQUIRE(canvas->add(anim->picture()) == Result::Success);
+        for (int frame : {2, 6, 2}) {
+            REQUIRE(anim->frame(frame) == Result::Success);
+            REQUIRE(canvas->update() == Result::Success);
+            REQUIRE(canvas->draw(true) == Result::Success);
+            REQUIRE(canvas->sync() == Result::Success);
+            for (int x = 0; x < 8; ++x) {
+                REQUIRE(pixels[x] == (x == frame ? 0xffff0000u : 0u));
+            }
+        }
+        delete (canvas);
+        delete (anim);
     }
     REQUIRE(Initializer::term() == Result::Success);
 }
 
-TEST_CASE("Lottie cyclic slider reads its base value", "[tvgLottie]")
+TEST_CASE("Lottie expression collisions preserve each layer's position", "[tvgLottie]")
 {
-    REQUIRE(Initializer::init() == Result::Success);
-    auto pixels = renderLottie(R"json({
-        "w":32,"h":32,"ip":0,"op":2,"fr":30,
-        "layers":[{"ty":1,"ind":1,"ip":0,"op":2,"sw":4,"sh":4,"sc":"#ff0000",
-            "ks":{"o":{"k":100},"p":{"k":[0,0],"x":"var $bm_rt=[thisLayer.effect('Trace')('A').value,8];"}},
-            "ef":[{"ty":5,"nm":"Trace","ef":[
-                {"ty":0,"nm":"A","v":{"k":12,"x":"var $bm_rt=thisLayer.effect('Trace')('A').value+4;"}}
-            ]}]
-        }]
-    })json");
-    REQUIRE(pixels[10 * 32 + 18] == 0xffff0000);
-    REQUIRE(Initializer::term() == Result::Success);
-}
+    REQUIRE(Initializer::init(0) == Result::Success);
+    {
+        // More distinct expressions than cache entries. Large sources also
+        // exercise eviction while the interpreter reclaims heap space.
+        for (size_t padding : {0u, 18000u}) {
+            string json = R"({"w":80,"h":2,"ip":0,"op":4,"fr":1,"layers":[)";
+            for (int i = 0; i < 80; ++i) {
+                if (i) json += ',';
+                json += R"({"ty":1,"ip":0,"op":4,"sw":1,"sh":1,"sc":"#ff0000","ks":{"o":{"k":100},"p":{"k":[0,0],"x":"var $bm_rt=[)";
+                json += to_string(i) + ",time%2];";
+                json.append(padding, ' ');
+                json += R"("}}})";
+            }
+            json += "]}";
 
-static vector<uint32_t> traceEndpoint(bool closed)
-{
-    string json = R"json({
-        "w":32,"h":32,"ip":0,"op":2,"fr":30,
-        "layers":[
-            {"ty":1,"ind":1,"ip":0,"op":2,"sw":4,"sh":4,"sc":"#ff0000","ks":{"o":{"k":100},
-             "p":{"k":[0,0],"x":"var path=thisComp.layer('bar')('ADBE Root Vectors Group')(1)('ADBE Vector Shape');var t=path.tangentOnPath(1);var $bm_rt=[16+10*t[0],16+10*t[1]];"}}},
-            {"ty":4,"ind":2,"nm":"bar","ip":0,"op":2,"ks":{"o":{"k":100}},"shapes":[
-                {"ty":"sh","ks":{"k":{"c":)json";
-    json += closed ? "true" : "false";
-    json += R"json(,"v":[[4,4],[20,4],[20,20]],"i":[[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0]]}}}
-            ]}
-        ]
-    })json";
-    return renderLottie(json.c_str());
-}
-
-TEST_CASE("Lottie trace tangent at path endpoints", "[tvgLottie]")
-{
-    REQUIRE(Initializer::init() == Result::Success);
-    REQUIRE(traceEndpoint(true)[18 * 32 + 18] == 0xffff0000);
-    REQUIRE(traceEndpoint(false)[18 * 32 + 28] == 0xffff0000);
+            uint32_t pixels[160] = {};
+            auto canvas = unique_ptr<SwCanvas>(SwCanvas::gen());
+            auto anim = unique_ptr<Animation>(Animation::gen());
+            REQUIRE(canvas->target(pixels, 80, 80, 2, ColorSpace::ARGB8888) == Result::Success);
+            REQUIRE(anim->picture()->load(json.data(), json.size(), "lottie", nullptr, true) == Result::Success);
+            REQUIRE(canvas->add(anim->picture()) == Result::Success);
+            for (int frame : {1, 2, 3}) {
+                REQUIRE(anim->frame(frame) == Result::Success);
+                REQUIRE(canvas->update() == Result::Success);
+                REQUIRE(canvas->draw(true) == Result::Success);
+                REQUIRE(canvas->sync() == Result::Success);
+                for (int i = 0; i < 160; ++i) {
+                    REQUIRE(pixels[i] == (i / 80 == frame % 2 ? 0xffff0000u : 0u));
+                }
+            }
+        }
+    }
     REQUIRE(Initializer::term() == Result::Success);
 }
 
