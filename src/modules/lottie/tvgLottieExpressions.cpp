@@ -934,6 +934,9 @@ static jerry_value_t _samplePath(const jerry_call_info_t* info, const jerry_valu
 
     //lottie-web retains the original segment lengths when an expression moves vertices.
     auto reference = pathset->exp && pathset->value.ptsCnt == out.pts.count ? pathset->value.pts : nullptr;
+    // SVG getDistancePerc returns the first sample throughout bucket zero.
+    constexpr auto intervals = 149.0f;  // default 150 samples including both endpoints
+    if (!tangent && out.cmds.count == 2 && progress >= 0.0f && progress < 1.0f / intervals) return _point2d(out.pts.first());
     if (!tangent) return _point2d(out.point(progress, nullptr, reference));
 
     if (progress == 1.0f && out.cmds.last() != PathCommand::Close) progress = 0.0f;
@@ -1126,6 +1129,22 @@ static jerry_value_t _velocity(Point& prv, Point& cur, float elapsed)
 }
 
 
+// A zero-handle cubic follows the chord. Inverting its arc length numerically
+// quantizes the two samples before their difference is divided by 1 ms.
+static Point _velocitySample(LottieVector& prop, float frameNo)
+{
+    auto frames = prop.frames;
+    if (!frames || frames->count < 2 || frameNo <= frames->first().no || frameNo >= frames->last().no) return prop(frameNo);
+    auto key = LottieProperty::bsearch(&frames->first().no, frames->count, sizeof(LottieVectorFrame<Point>), frameNo);
+    auto frame = frames->data + key;
+    if (tvg::equal(frame->no, frameNo)) return frame->value;
+    if (!frame->hasTangent || frame->outTangent.x || frame->outTangent.y || frame->inTangent.x || frame->inTangent.y) return frame->interpolate(frame + 1, frameNo);
+    auto t = (frameNo - frame->no) / (frame[1].no - frame->no);
+    if (frame->interpolator) t = frame->interpolator->map(t);
+    return tvg::lerp(frame->value, frame[1].value, t);
+}
+
+
 static jerry_value_t _velocityAtTime(const jerry_call_info_t* info, const jerry_value_t args[], const jerry_length_t argsCnt)
 {
     auto exp = static_cast<LottieExpression*>(jerry_object_get_native_ptr(info->function, nullptr));
@@ -1148,8 +1167,8 @@ static jerry_value_t _velocityAtTime(const jerry_call_info_t* info, const jerry_
             return _velocity(prv, cur, elapsed);
         }
         case LottieProperty::Type::Vector: {
-            auto prv = (*static_cast<LottieVector*>(exp->property))(pframe);
-            auto cur = (*static_cast<LottieVector*>(exp->property))(cframe);
+            auto prv = _velocitySample(*static_cast<LottieVector*>(exp->property), pframe);
+            auto cur = _velocitySample(*static_cast<LottieVector*>(exp->property), cframe);
             return _velocity(prv, cur, elapsed);
         }
         default: TVGLOG("LOTTIE", "Non supported type for velocityAtTime?");
